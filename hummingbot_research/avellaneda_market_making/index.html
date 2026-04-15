@@ -1,0 +1,2346 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Avellaneda-Stoikov 做市策略研究工具</title>
+<style>
+/* ========== RESET & BASE ========== */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #0a0e17; --bg2: #0f1420; --bg3: #151b2b; --bg4: #1c2438;
+  --border: #1e2a3a; --border2: #2a3a50;
+  --text: #c8d6e5; --text-dim: #6b7c93; --text-bright: #e8f0fe;
+  --cyan: #00d4ff; --green: #00ff88; --red: #ff4444; --gold: #ffd700;
+  --orange: #ff8c00; --purple: #a78bfa; --pink: #f472b6;
+  --cyan-dim: rgba(0,212,255,0.15); --green-dim: rgba(0,255,136,0.1);
+  --red-dim: rgba(255,68,68,0.1);
+  --radius: 8px; --radius-lg: 12px;
+  --mono: 'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', monospace;
+  --sans: -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+html { font-size: 14px; }
+body {
+  background: var(--bg); color: var(--text); font-family: var(--sans);
+  line-height: 1.6; min-height: 100vh; overflow-x: hidden;
+}
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--bg2); }
+::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--cyan); }
+
+/* ========== HEADER ========== */
+.header {
+  background: linear-gradient(135deg, var(--bg2) 0%, var(--bg3) 100%);
+  border-bottom: 1px solid var(--border);
+  padding: 16px 24px; display: flex; align-items: center; gap: 16px;
+  position: sticky; top: 0; z-index: 100; backdrop-filter: blur(20px);
+}
+.header h1 {
+  font-size: 1.3rem; font-weight: 700; color: var(--cyan);
+  letter-spacing: 1px;
+}
+.header .subtitle { color: var(--text-dim); font-size: 0.85rem; margin-left: auto; }
+
+/* ========== TABS ========== */
+.tabs {
+  display: flex; gap: 0; background: var(--bg2);
+  border-bottom: 1px solid var(--border); padding: 0 24px;
+  position: sticky; top: 57px; z-index: 99;
+}
+.tab-btn {
+  padding: 12px 20px; cursor: pointer; border: none; background: none;
+  color: var(--text-dim); font-size: 0.9rem; font-family: var(--sans);
+  position: relative; transition: color 0.2s; white-space: nowrap;
+  font-weight: 500;
+}
+.tab-btn:hover { color: var(--text-bright); }
+.tab-btn.active { color: var(--cyan); }
+.tab-btn.active::after {
+  content: ''; position: absolute; bottom: 0; left: 0; right: 0;
+  height: 2px; background: var(--cyan);
+}
+
+/* ========== TAB CONTENT ========== */
+.tab-content { display: none; padding: 24px; max-width: 1400px; margin: 0 auto; }
+.tab-content.active { display: block; }
+
+/* ========== COMMON COMPONENTS ========== */
+.card {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); padding: 20px; margin-bottom: 16px;
+}
+.card-title {
+  font-size: 1.05rem; font-weight: 600; color: var(--cyan);
+  margin-bottom: 12px; display: flex; align-items: center; gap: 8px;
+}
+.card-title .icon { font-size: 1.1rem; }
+.formula-box {
+  background: var(--bg); border: 1px solid var(--border2);
+  border-radius: var(--radius); padding: 16px 20px; margin: 10px 0;
+  font-family: var(--mono); font-size: 1rem; color: var(--gold);
+  text-align: center; line-height: 1.8;
+}
+.formula-box .label { color: var(--text-dim); font-size: 0.8rem; display: block; margin-top: 4px; }
+.insight-box {
+  background: linear-gradient(135deg, var(--cyan-dim), transparent);
+  border-left: 3px solid var(--cyan); border-radius: 0 var(--radius) var(--radius) 0;
+  padding: 12px 16px; margin: 12px 0; color: var(--text-bright); font-size: 0.9rem;
+}
+.insight-box.warn {
+  background: linear-gradient(135deg, rgba(255,215,0,0.08), transparent);
+  border-left-color: var(--gold);
+}
+.insight-box.danger {
+  background: linear-gradient(135deg, var(--red-dim), transparent);
+  border-left-color: var(--red);
+}
+.var-highlight { color: var(--cyan); font-family: var(--mono); font-weight: 600; }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+@media (max-width: 900px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+.badge {
+  display: inline-block; padding: 2px 8px; border-radius: 4px;
+  font-size: 0.75rem; font-family: var(--mono); font-weight: 600;
+}
+.badge-cyan { background: var(--cyan-dim); color: var(--cyan); }
+.badge-green { background: var(--green-dim); color: var(--green); }
+.badge-gold { background: rgba(255,215,0,0.12); color: var(--gold); }
+.badge-red { background: var(--red-dim); color: var(--red); }
+.section-divider {
+  border: none; border-top: 1px solid var(--border); margin: 24px 0;
+}
+
+/* ========== TAB 1: THEORY ========== */
+.theory-section { margin-bottom: 28px; }
+.theory-section h3 {
+  font-size: 1.1rem; color: var(--text-bright); margin-bottom: 8px;
+  padding-bottom: 6px; border-bottom: 1px solid var(--border);
+}
+.var-table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.var-table th, .var-table td {
+  padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--border);
+  font-size: 0.88rem;
+}
+.var-table th { color: var(--cyan); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; }
+.var-table td:first-child { font-family: var(--mono); color: var(--gold); white-space: nowrap; }
+
+/* animated diagram */
+#theoryCanvas { width: 100%; height: 200px; border-radius: var(--radius); background: var(--bg); }
+
+/* ========== TAB 2: PARAMETER LAB ========== */
+.param-panel {
+  display: grid; grid-template-columns: 300px 1fr; gap: 16px; min-height: 600px;
+}
+@media (max-width: 1000px) { .param-panel { grid-template-columns: 1fr; } }
+.param-sidebar {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); padding: 16px;
+  max-height: calc(100vh - 140px); overflow-y: auto;
+}
+.param-group { margin-bottom: 16px; }
+.param-group-title {
+  font-size: 0.8rem; color: var(--cyan); font-weight: 700;
+  text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px;
+  padding-bottom: 4px; border-bottom: 1px solid var(--border);
+}
+.param-row { margin-bottom: 10px; }
+.param-label {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 3px; font-size: 0.82rem;
+}
+.param-label .name { color: var(--text); font-weight: 500; }
+.param-label .val { color: var(--gold); font-family: var(--mono); font-size: 0.85rem; }
+.param-row input[type="range"] {
+  width: 100%; height: 4px; -webkit-appearance: none; appearance: none;
+  background: var(--border2); border-radius: 2px; outline: none;
+}
+.param-row input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--cyan); cursor: pointer; border: 2px solid var(--bg);
+}
+.param-row input[type="number"] {
+  width: 100%; padding: 6px 8px; background: var(--bg); border: 1px solid var(--border2);
+  border-radius: var(--radius); color: var(--gold); font-family: var(--mono);
+  font-size: 0.85rem; outline: none;
+}
+.param-row input[type="number"]:focus { border-color: var(--cyan); }
+.param-tooltip {
+  font-size: 0.75rem; color: var(--text-dim); margin-top: 2px; line-height: 1.4;
+}
+.chart-area { position: relative; }
+#labCanvas {
+  width: 100%; height: 400px; background: var(--bg);
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+}
+.computed-values {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px;
+  margin-top: 12px;
+}
+.cv-item {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 10px 12px;
+}
+.cv-item .cv-label { font-size: 0.75rem; color: var(--text-dim); margin-bottom: 2px; }
+.cv-item .cv-val { font-size: 1.1rem; font-family: var(--mono); font-weight: 700; }
+.cv-item .cv-val.cyan { color: var(--cyan); }
+.cv-item .cv-val.green { color: var(--green); }
+.cv-item .cv-val.red { color: var(--red); }
+.cv-item .cv-val.gold { color: var(--gold); }
+
+/* ========== TAB 3: ORDER BOOK ========== */
+.ob-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 900px) { .ob-layout { grid-template-columns: 1fr; } }
+#obCanvas {
+  width: 100%; height: 500px; background: var(--bg);
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+}
+#depthCanvas {
+  width: 100%; height: 500px; background: var(--bg);
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+}
+.ob-controls { margin-bottom: 16px; }
+
+/* ========== TAB 4: FLOW ========== */
+.flow-container { display: flex; gap: 24px; }
+@media (max-width: 1000px) { .flow-container { flex-direction: column; } }
+.flow-chart {
+  flex: 1; display: flex; flex-direction: column; gap: 0; align-items: center;
+}
+.flow-step {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 14px 20px;
+  width: 100%; max-width: 420px; cursor: pointer; transition: all 0.2s;
+  position: relative;
+}
+.flow-step:hover, .flow-step.active {
+  border-color: var(--cyan); background: var(--bg3);
+  box-shadow: 0 0 20px rgba(0,212,255,0.1);
+}
+.flow-step .step-num {
+  position: absolute; left: -12px; top: 50%; transform: translateY(-50%);
+  width: 24px; height: 24px; border-radius: 50%;
+  background: var(--cyan); color: var(--bg); font-size: 0.75rem;
+  display: flex; align-items: center; justify-content: center; font-weight: 700;
+}
+.flow-step.active .step-num { background: var(--gold); }
+.flow-step .step-title { font-weight: 600; color: var(--text-bright); font-size: 0.9rem; margin-left: 16px; }
+.flow-step .step-sub { color: var(--text-dim); font-size: 0.78rem; margin-left: 16px; margin-top: 2px; }
+.flow-arrow {
+  width: 2px; height: 20px; background: var(--border2); position: relative;
+}
+.flow-arrow::after {
+  content: ''; position: absolute; bottom: -4px; left: -4px;
+  border: 5px solid transparent; border-top-color: var(--border2);
+}
+.flow-detail {
+  flex: 1; background: var(--bg2); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); padding: 24px;
+  max-height: calc(100vh - 180px); overflow-y: auto;
+}
+.flow-detail h3 { color: var(--cyan); margin-bottom: 12px; }
+.flow-detail .code-ref {
+  font-family: var(--mono); font-size: 0.82rem; color: var(--purple);
+  background: var(--bg); padding: 2px 6px; border-radius: 4px;
+}
+
+/* ========== TAB 5: SOURCE MAP ========== */
+.src-category { margin-bottom: 24px; }
+.src-category h3 {
+  color: var(--cyan); font-size: 1rem; margin-bottom: 8px;
+  padding-bottom: 6px; border-bottom: 1px solid var(--border);
+}
+.src-fn {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 12px 16px; margin-bottom: 8px;
+  transition: border-color 0.2s;
+}
+.src-fn:hover { border-color: var(--cyan); }
+.src-fn .fn-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.src-fn .fn-name { font-family: var(--mono); color: var(--gold); font-weight: 600; font-size: 0.9rem; }
+.src-fn .fn-lines { font-family: var(--mono); color: var(--text-dim); font-size: 0.78rem; }
+.src-fn .fn-desc { color: var(--text); font-size: 0.85rem; margin-top: 6px; line-height: 1.5; }
+.src-fn .fn-maps { margin-top: 4px; }
+
+/* ========== ANIMATION CANVAS FOR THEORY ========== */
+.anim-wrapper { position: relative; width: 100%; margin: 16px 0; }
+
+/* ========== STATUS BAR ========== */
+.status-bar {
+  background: var(--bg2); border-bottom: 1px solid var(--border);
+  padding: 6px 24px; display: flex; align-items: center; gap: 18px;
+  font-size: 0.82rem; color: var(--text-dim);
+  position: sticky; top: 57px; z-index: 100;
+}
+.tabs { top: 89px !important; }
+.status-dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  margin-right: 6px; vertical-align: middle;
+}
+.status-dot.connected { background: var(--green); box-shadow: 0 0 6px var(--green); }
+.status-dot.disconnected { background: var(--red); box-shadow: 0 0 6px var(--red); }
+.status-bar .status-item { display: flex; align-items: center; gap: 4px; }
+.status-bar .status-label { color: var(--text-dim); }
+.status-bar .status-value { color: var(--text-bright); font-family: var(--mono); font-weight: 600; }
+.status-bar .status-price { color: var(--cyan); font-family: var(--mono); font-weight: 700; font-size: 0.95rem; }
+
+/* ========== TAB 6: LIVE SIMULATION ========== */
+.live-layout {
+  display: grid; grid-template-columns: 60% 40%; gap: 16px; min-height: 900px;
+}
+@media (max-width: 1100px) { .live-layout { grid-template-columns: 1fr; } }
+
+.live-topbar {
+  display: flex; align-items: center; gap: 12px; margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.live-topbar select {
+  padding: 6px 10px; background: var(--bg); border: 1px solid var(--border2);
+  border-radius: var(--radius); color: var(--text-bright); font-family: var(--sans);
+  font-size: 0.85rem; cursor: pointer; outline: none; min-width: 120px;
+}
+.live-topbar select:focus { border-color: var(--cyan); }
+.live-topbar .live-btn {
+  padding: 6px 16px; background: var(--cyan-dim); border: 1px solid var(--cyan);
+  border-radius: var(--radius); color: var(--cyan); font-family: var(--sans);
+  font-size: 0.85rem; cursor: pointer; font-weight: 600; transition: all 0.2s;
+}
+.live-topbar .live-btn:hover { background: var(--cyan); color: var(--bg); }
+.live-topbar .live-btn.active { background: var(--red-dim); border-color: var(--red); color: var(--red); }
+.live-topbar .live-conn-status {
+  display: flex; align-items: center; gap: 6px; font-size: 0.82rem;
+}
+.live-topbar .live-mid-price {
+  margin-left: auto; font-family: var(--mono); font-size: 1.3rem;
+  font-weight: 700; color: var(--cyan);
+}
+
+#livePriceCanvas {
+  width: 100%; height: 600px; background: var(--bg);
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+}
+#liveDepthCanvas {
+  width: 100%; height: 300px; background: var(--bg);
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+  margin-top: 16px;
+}
+
+.live-panel {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); padding: 16px; margin-bottom: 12px;
+}
+.live-panel-title {
+  font-size: 0.85rem; font-weight: 700; color: var(--cyan);
+  text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px;
+  padding-bottom: 6px; border-bottom: 1px solid var(--border);
+}
+.live-stat-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px;
+}
+.live-stat {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 3px 0; font-size: 0.82rem;
+}
+.live-stat .ls-label { color: var(--text-dim); }
+.live-stat .ls-val { color: var(--text-bright); font-family: var(--mono); font-weight: 600; }
+.live-stat .ls-val.cyan { color: var(--cyan); }
+.live-stat .ls-val.green { color: var(--green); }
+.live-stat .ls-val.red { color: var(--red); }
+.live-stat .ls-val.gold { color: var(--gold); }
+
+.live-param-row { margin-bottom: 8px; }
+.live-param-row .lp-label {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 2px; font-size: 0.8rem;
+}
+.live-param-row .lp-name { color: var(--text); font-weight: 500; }
+.live-param-row .lp-val { color: var(--gold); font-family: var(--mono); font-size: 0.82rem; }
+.live-param-row input[type="range"] {
+  width: 100%; height: 4px; -webkit-appearance: none; appearance: none;
+  background: var(--border2); border-radius: 2px; outline: none;
+}
+.live-param-row input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--cyan); cursor: pointer; border: 2px solid var(--bg);
+}
+.live-param-row input[type="number"] {
+  width: 100%; padding: 5px 8px; background: var(--bg); border: 1px solid var(--border2);
+  border-radius: var(--radius); color: var(--gold); font-family: var(--mono);
+  font-size: 0.82rem; outline: none;
+}
+.live-param-row input[type="number"]:focus { border-color: var(--cyan); }
+.live-param-row .lp-checkbox {
+  display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--text);
+}
+.live-param-row .lp-checkbox input[type="checkbox"] {
+  accent-color: var(--cyan); width: 14px; height: 14px; cursor: pointer;
+}
+
+.live-reset-btn {
+  width: 100%; padding: 7px; background: var(--bg3); border: 1px solid var(--border2);
+  color: var(--red); border-radius: var(--radius); cursor: pointer;
+  font-family: var(--sans); font-size: 0.82rem; font-weight: 500;
+  transition: all 0.2s; margin-top: 8px;
+}
+.live-reset-btn:hover { background: var(--red-dim); border-color: var(--red); }
+
+.live-fills-list {
+  max-height: 240px; overflow-y: auto;
+}
+.live-fill-item {
+  display: flex; align-items: center; gap: 8px; padding: 4px 0;
+  font-size: 0.78rem; border-bottom: 1px solid var(--border);
+}
+.live-fill-item .fill-time { color: var(--text-dim); font-family: var(--mono); min-width: 65px; }
+.live-fill-item .fill-side { font-weight: 700; min-width: 22px; }
+.live-fill-item .fill-side.buy { color: var(--green); }
+.live-fill-item .fill-side.sell { color: var(--red); }
+.live-fill-item .fill-price { color: var(--text-bright); font-family: var(--mono); }
+.live-fill-item .fill-size { color: var(--text-dim); font-family: var(--mono); }
+
+.live-progress-bar {
+  width: 100%; height: 6px; background: var(--bg); border-radius: 3px;
+  overflow: hidden; margin-top: 4px;
+}
+.live-progress-bar .progress-fill {
+  height: 100%; background: linear-gradient(90deg, var(--cyan), var(--green));
+  border-radius: 3px; transition: width 0.3s;
+}
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<div class="header">
+  <h1>Avellaneda-Stoikov 做市策略</h1>
+  <span class="subtitle">交互式研究工具 | 基于 Hummingbot 源码分析</span>
+</div>
+
+<!-- STATUS BAR -->
+<div class="status-bar" id="statusBar">
+  <div class="status-item">
+    <span class="status-dot disconnected" id="statusDot"></span>
+    <span class="status-label">连接状态:</span>
+    <span class="status-value" id="statusConnText">未连接</span>
+  </div>
+  <div class="status-item">
+    <span class="status-label">交易所:</span>
+    <span class="status-value" id="statusExchange">-</span>
+  </div>
+  <div class="status-item">
+    <span class="status-label">交易对:</span>
+    <span class="status-value" id="statusSymbol">-</span>
+  </div>
+  <div class="status-item">
+    <span class="status-label">中间价:</span>
+    <span class="status-price" id="statusPrice">-</span>
+  </div>
+</div>
+
+<!-- TABS -->
+<div class="tabs" id="tabsBar">
+  <button class="tab-btn active" data-tab="theory">算法原理</button>
+  <button class="tab-btn" data-tab="lab">参数实验室</button>
+  <button class="tab-btn" data-tab="orderbook">订单簿模拟</button>
+  <button class="tab-btn" data-tab="flow">策略流程</button>
+  <button class="tab-btn" data-tab="source">源码映射</button>
+  <button class="tab-btn" data-tab="live">实盘模拟</button>
+</div>
+
+<!-- ===================== TAB 1: THEORY ===================== -->
+<div class="tab-content active" id="tab-theory">
+
+  <div class="theory-section">
+    <h3>模型概述</h3>
+    <p style="color:var(--text);margin-bottom:12px;">
+      Avellaneda-Stoikov (2008) 模型是高频做市领域的经典框架。它通过数学推导，将做市商的最优报价问题转化为
+      <strong style="color:var(--cyan);">库存风险管理</strong>问题：做市商需要在
+      <strong style="color:var(--green);">赚取买卖价差</strong>和
+      <strong style="color:var(--red);">控制库存风险</strong>之间找到平衡。
+    </p>
+    <div class="insight-box">
+      <strong>核心思想：</strong>做市商不应以中间价为中心报价，而应围绕一个根据库存偏差调整后的
+      <em>保留价格 (reservation price)</em> 进行报价。持有过多资产时压低卖价加速出货，持有过少时抬高买价放缓吸纳。
+    </div>
+  </div>
+
+  <div class="theory-section">
+    <h3>1. 保留价格 (Reservation Price)</h3>
+    <div class="formula-box">
+      r = s - q * &gamma; * &sigma; * T
+      <span class="label">reservation_price = mid_price - inventory_skew * risk_factor * volatility * time_left_fraction</span>
+    </div>
+    <table class="var-table">
+      <tr><th>变量</th><th>含义</th><th>说明</th></tr>
+      <tr><td>s</td><td>中间价 (mid price)</td><td>当前买一和卖一的均值</td></tr>
+      <tr><td>q</td><td>相对库存位置</td><td>(base余额 - 目标库存) / 总库存，范围 [-1, +1]</td></tr>
+      <tr><td>&gamma;</td><td>风险因子 (risk factor)</td><td>值越大对库存偏差越敏感，报价越保守；默认 1</td></tr>
+      <tr><td>&sigma;</td><td>波动率 (volatility)</td><td>价格 tick 的标准差（绝对值，非百分比）</td></tr>
+      <tr><td>T</td><td>剩余时间比例</td><td>infinite 模式下固定为 1；有限时间框架下 = time_left / closing_time</td></tr>
+    </table>
+    <div class="insight-box">
+      <strong>为什么用绝对波动率？</strong> 源码注释指出：论文原始公式使用方差，但单位不一致（方差是价格的平方，无法与价格相减）。
+      Hummingbot 实现改用标准差（绝对价格单位），使 &gamma; 成为波动率的缩放因子，行为在不同价位资产间保持一致。
+    </div>
+  </div>
+
+  <div class="theory-section">
+    <h3>2. 最优报价宽度 (Optimal Spread)</h3>
+    <div class="formula-box">
+      &delta; = &gamma; * &sigma; * T + 2 * ln(1 + &gamma; / &kappa;) / &gamma;
+      <span class="label">optimal_spread = risk_component + liquidity_component</span>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title">风险分量</div>
+        <div class="formula-box" style="font-size:0.9rem;">&gamma; * &sigma; * T</div>
+        <p style="font-size:0.85rem;color:var(--text);">波动率越高、风险厌恶越大、剩余时间越长 &rarr; 报价越宽 &rarr; 降低成交频率以减少风险敞口。</p>
+      </div>
+      <div class="card">
+        <div class="card-title">流动性分量</div>
+        <div class="formula-box" style="font-size:0.9rem;">2 * ln(1 + &gamma; / &kappa;) / &gamma;</div>
+        <p style="font-size:0.85rem;color:var(--text);">&kappa; 反映订单簿深度。&kappa; 越大（流动性越好）&rarr; 分量越小 &rarr; 可以更窄价差获利。</p>
+      </div>
+    </div>
+    <table class="var-table">
+      <tr><th>变量</th><th>含义</th><th>说明</th></tr>
+      <tr><td>&kappa;</td><td>订单簿深度因子</td><td>从交易强度指标中估算，反映不同价格层级的流动性</td></tr>
+      <tr><td>&alpha;</td><td>订单簿强度因子</td><td>用于估算 &kappa;，代表单位时间内的订单到达率</td></tr>
+    </table>
+  </div>
+
+  <div class="theory-section">
+    <h3>3. 最优买卖价 (Optimal Bid/Ask)</h3>
+    <div class="formula-box">
+      optimal_bid = min(r - &delta;/2, &nbsp;s - min_spread/2)<br>
+      optimal_ask = max(r + &delta;/2, &nbsp;s + min_spread/2)
+      <span class="label">保留价格 &plusmn; 半个最优价差，受最小价差约束</span>
+    </div>
+    <div class="insight-box warn">
+      <strong>min_spread 保护：</strong>即使算法计算出的价差极小，min_spread 参数保证报价不会过于激进。
+      这对高波动市场或流动性差的交易对特别重要。
+    </div>
+  </div>
+
+  <div class="theory-section">
+    <h3>4. Eta 订单量调整</h3>
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title" style="color:var(--green);">q &gt; 0 (持有过多 base)</div>
+        <div class="formula-box" style="font-size:0.9rem;">buy_size *= exp(-&eta; * q)</div>
+        <p style="font-size:0.85rem;color:var(--text);">减少买入量，避免库存进一步偏离目标。</p>
+      </div>
+      <div class="card">
+        <div class="card-title" style="color:var(--red);">q &lt; 0 (持有过少 base)</div>
+        <div class="formula-box" style="font-size:0.9rem;">sell_size *= exp(&eta; * q)</div>
+        <p style="font-size:0.85rem;color:var(--text);">减少卖出量，防止库存进一步短缺。</p>
+      </div>
+    </div>
+    <div class="insight-box">
+      <strong>&eta; 的作用：</strong>&eta;=0 时不调整订单量（仅通过价格管理库存）；&eta;=1 时最大程度调整（价格+数量双重管理库存）。
+    </div>
+  </div>
+
+  <!-- Animated theory diagram -->
+  <div class="theory-section">
+    <h3>5. 动态演示：库存对报价的影响</h3>
+    <p style="font-size:0.85rem;color:var(--text-dim);margin-bottom:8px;">拖动下方滑块改变库存位置 q，观察保留价格和报价如何移动：</p>
+    <div class="param-row" style="max-width:500px;">
+      <div class="param-label">
+        <span class="name">库存位置 q</span>
+        <span class="val" id="theoryQVal">0.00</span>
+      </div>
+      <input type="range" id="theoryQSlider" min="-100" max="100" value="0" step="1">
+    </div>
+    <div class="anim-wrapper">
+      <canvas id="theoryCanvas"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== TAB 2: PARAMETER LAB ===================== -->
+<div class="tab-content" id="tab-lab">
+  <div class="param-panel">
+    <!-- Sidebar -->
+    <div class="param-sidebar">
+      <div class="param-group">
+        <div class="param-group-title">核心参数</div>
+
+        <div class="param-row">
+          <div class="param-label"><span class="name">&gamma; 风险因子</span><span class="val" id="lab_gamma_val">1.00</span></div>
+          <input type="range" id="lab_gamma" min="0.01" max="5" value="1" step="0.01">
+          <div class="param-tooltip">值越大，库存偏差对报价影响越大，报价越保守</div>
+        </div>
+
+        <div class="param-row">
+          <div class="param-label"><span class="name">&sigma; 波动率</span><span class="val" id="lab_sigma_val">2.00</span></div>
+          <input type="range" id="lab_sigma" min="0.1" max="10" value="2" step="0.1">
+          <div class="param-tooltip">价格 tick 的标准差（绝对值），从最近 N 个 tick 统计</div>
+        </div>
+
+        <div class="param-row">
+          <div class="param-label"><span class="name">&kappa; 订单簿深度</span><span class="val" id="lab_kappa_val">1.50</span></div>
+          <input type="range" id="lab_kappa" min="0.1" max="10" value="1.5" step="0.1">
+          <div class="param-tooltip">反映订单簿各层级的流动性深度，值越大流动性越好</div>
+        </div>
+
+        <div class="param-row">
+          <div class="param-label"><span class="name">&eta; 订单量形状因子</span><span class="val" id="lab_eta_val">0.00</span></div>
+          <input type="range" id="lab_eta" min="0" max="1" value="0" step="0.01">
+          <div class="param-tooltip">0=不调整订单量，1=最大程度根据库存调整订单量</div>
+        </div>
+
+        <div class="param-row">
+          <div class="param-label"><span class="name">T 剩余时间比例</span><span class="val" id="lab_T_val">1.00</span></div>
+          <input type="range" id="lab_T" min="0.01" max="1" value="1" step="0.01">
+          <div class="param-tooltip">infinite 模式 = 1；有限时间框架中随时间递减</div>
+        </div>
+      </div>
+
+      <div class="param-group">
+        <div class="param-group-title">库存与订单</div>
+
+        <div class="param-row">
+          <div class="param-label"><span class="name">库存目标 base %</span><span class="val" id="lab_inv_val">50%</span></div>
+          <input type="range" id="lab_inv" min="0" max="100" value="50" step="1">
+          <div class="param-tooltip">base 资产占总资产的目标比例</div>
+        </div>
+
+        <div class="param-row">
+          <div class="param-label"><span class="name">当前 base 持仓</span><span class="val" id="lab_base_val">10.0</span></div>
+          <input type="range" id="lab_base" min="0" max="20" value="10" step="0.1">
+          <div class="param-tooltip">当前持有的 base 资产数量</div>
+        </div>
+
+        <div class="param-row">
+          <div class="param-label"><span class="name">当前 quote 持仓</span><span class="val" id="lab_quote_val">10000</span></div>
+          <input type="range" id="lab_quote" min="0" max="20000" value="10000" step="100">
+          <div class="param-tooltip">当前持有的 quote 资产数量</div>
+        </div>
+
+        <div class="param-row">
+          <div class="param-label"><span class="name">min_spread %</span><span class="val" id="lab_minspread_val">0.00%</span></div>
+          <input type="range" id="lab_minspread" min="0" max="2" value="0" step="0.01">
+          <div class="param-tooltip">最小价差限制（中间价的百分比），防止报价过于激进</div>
+        </div>
+
+        <div class="param-row">
+          <div class="param-label"><span class="name">每笔订单量</span><span class="val" id="lab_amount_val">1.00</span></div>
+          <input type="range" id="lab_amount" min="0.1" max="5" value="1" step="0.1">
+          <div class="param-tooltip">每笔下单的 base 数量</div>
+        </div>
+      </div>
+
+      <div class="param-group">
+        <div class="param-group-title">模拟控制</div>
+        <div class="param-row">
+          <div class="param-label"><span class="name">价格波动速度</span><span class="val" id="lab_speed_val">1.0x</span></div>
+          <input type="range" id="lab_speed" min="0.1" max="3" value="1" step="0.1">
+        </div>
+        <div class="param-row">
+          <button id="labResetBtn" style="width:100%;padding:8px;background:var(--bg3);border:1px solid var(--border2);color:var(--cyan);border-radius:var(--radius);cursor:pointer;font-family:var(--sans);">重置价格模拟</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Chart Area -->
+    <div class="chart-area">
+      <canvas id="labCanvas"></canvas>
+      <div class="computed-values">
+        <div class="cv-item"><div class="cv-label">中间价 (s)</div><div class="cv-val cyan" id="cv_mid">-</div></div>
+        <div class="cv-item"><div class="cv-label">保留价格 (r)</div><div class="cv-val gold" id="cv_res">-</div></div>
+        <div class="cv-item"><div class="cv-label">最优价差 (&delta;)</div><div class="cv-val" id="cv_spread" style="color:var(--purple)">-</div></div>
+        <div class="cv-item"><div class="cv-label">最优买价 (bid)</div><div class="cv-val green" id="cv_bid">-</div></div>
+        <div class="cv-item"><div class="cv-label">最优卖价 (ask)</div><div class="cv-val red" id="cv_ask">-</div></div>
+        <div class="cv-item"><div class="cv-label">库存位置 (q)</div><div class="cv-val cyan" id="cv_q">-</div></div>
+        <div class="cv-item"><div class="cv-label">买单量 (调整后)</div><div class="cv-val green" id="cv_buysize">-</div></div>
+        <div class="cv-item"><div class="cv-label">卖单量 (调整后)</div><div class="cv-val red" id="cv_sellsize">-</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== TAB 3: ORDER BOOK ===================== -->
+<div class="tab-content" id="tab-orderbook">
+  <div class="ob-controls card">
+    <div class="grid-3">
+      <div class="param-row">
+        <div class="param-label"><span class="name">库存位置 q</span><span class="val" id="ob_q_val">0.00</span></div>
+        <input type="range" id="ob_q" min="-100" max="100" value="0" step="1">
+      </div>
+      <div class="param-row">
+        <div class="param-label"><span class="name">订单层级数</span><span class="val" id="ob_levels_val">1</span></div>
+        <input type="range" id="ob_levels" min="1" max="5" value="1" step="1">
+      </div>
+      <div class="param-row">
+        <div class="param-label"><span class="name">层级间距 %</span><span class="val" id="ob_leveldist_val">0%</span></div>
+        <input type="range" id="ob_leveldist" min="0" max="100" value="20" step="1">
+      </div>
+    </div>
+  </div>
+  <div class="ob-layout">
+    <div>
+      <h4 style="color:var(--text-bright);margin-bottom:8px;font-size:0.9rem;">订单簿视图</h4>
+      <canvas id="obCanvas"></canvas>
+    </div>
+    <div>
+      <h4 style="color:var(--text-bright);margin-bottom:8px;font-size:0.9rem;">深度图</h4>
+      <canvas id="depthCanvas"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== TAB 4: FLOW ===================== -->
+<div class="tab-content" id="tab-flow">
+  <div class="flow-container">
+    <div class="flow-chart" id="flowChart"></div>
+    <div class="flow-detail" id="flowDetail">
+      <h3>点击左侧步骤查看详情</h3>
+      <p style="color:var(--text-dim);">每个步骤对应 process_tick() 中的一个阶段。点击任意步骤查看该阶段的详细说明、对应函数和计算逻辑。</p>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== TAB 5: SOURCE MAP ===================== -->
+<div class="tab-content" id="tab-source">
+  <div id="sourceContent"></div>
+</div>
+
+<!-- ===================== TAB 6: LIVE SIMULATION ===================== -->
+<div class="tab-content" id="tab-live">
+
+  <!-- Top bar: exchange/symbol selectors, connect button, status, mid price -->
+  <div class="live-topbar">
+    <select id="liveExchangeSelect"><option value="">选择交易所...</option></select>
+    <select id="liveSymbolSelect"><option value="">选择交易对...</option></select>
+    <button class="live-btn" id="liveConnectBtn">连接</button>
+    <div class="live-conn-status">
+      <span class="status-dot disconnected" id="liveConnDot"></span>
+      <span id="liveConnLabel" style="color:var(--text-dim);">未连接</span>
+    </div>
+    <div class="live-mid-price" id="liveMidPriceDisplay">-</div>
+  </div>
+
+  <div class="live-layout">
+    <!-- Left column: charts -->
+    <div>
+      <canvas id="livePriceCanvas"></canvas>
+      <canvas id="liveDepthCanvas"></canvas>
+    </div>
+
+    <!-- Right column: panels -->
+    <div>
+      <!-- Algorithm state panel -->
+      <div class="live-panel">
+        <div class="live-panel-title">算法状态</div>
+        <div class="live-stat-grid">
+          <div class="live-stat"><span class="ls-label">中间价</span><span class="ls-val cyan" id="ls_mid">-</span></div>
+          <div class="live-stat"><span class="ls-label">保留价格</span><span class="ls-val gold" id="ls_res">-</span></div>
+          <div class="live-stat"><span class="ls-label">最优价差</span><span class="ls-val" id="ls_spread" style="color:var(--purple)">-</span></div>
+          <div class="live-stat"><span class="ls-label">最优买价</span><span class="ls-val green" id="ls_bid">-</span></div>
+          <div class="live-stat"><span class="ls-label">最优卖价</span><span class="ls-val red" id="ls_ask">-</span></div>
+          <div class="live-stat"><span class="ls-label">波动率 (sigma)</span><span class="ls-val cyan" id="ls_vol">-</span></div>
+          <div class="live-stat"><span class="ls-label">库存位置 (q)</span><span class="ls-val gold" id="ls_q">-</span></div>
+          <div class="live-stat"><span class="ls-label">alpha</span><span class="ls-val" id="ls_alpha">-</span></div>
+          <div class="live-stat"><span class="ls-label">kappa</span><span class="ls-val" id="ls_kappa">-</span></div>
+        </div>
+        <div id="liveBufferWrap" style="margin-top:8px;display:none;">
+          <div class="live-stat"><span class="ls-label">预热进度</span><span class="ls-val cyan" id="ls_buffer">0%</span></div>
+          <div class="live-progress-bar"><div class="progress-fill" id="liveProgressFill" style="width:0%"></div></div>
+        </div>
+      </div>
+
+      <!-- Parameter control panel -->
+      <div class="live-panel">
+        <div class="live-panel-title">参数控制</div>
+
+        <div class="live-param-row">
+          <div class="lp-label"><span class="lp-name">&gamma; (gamma)</span><span class="lp-val" id="lp_gamma_val">1.00</span></div>
+          <input type="range" id="lp_gamma" min="0.01" max="10" value="1" step="0.01" data-param="gamma">
+        </div>
+        <div class="live-param-row">
+          <div class="lp-label"><span class="lp-name">&eta; (eta)</span><span class="lp-val" id="lp_eta_val">0.00</span></div>
+          <input type="range" id="lp_eta" min="0" max="1" value="0" step="0.01" data-param="eta">
+        </div>
+        <div class="live-param-row">
+          <div class="lp-label"><span class="lp-name">min_spread %</span><span class="lp-val" id="lp_min_spread_val">0.00</span></div>
+          <input type="range" id="lp_min_spread" min="0" max="2" value="0" step="0.01" data-param="min_spread">
+        </div>
+        <div class="live-param-row">
+          <div class="lp-label"><span class="lp-name">order_amount</span><span class="lp-val" id="lp_order_amount_val">-</span></div>
+          <input type="number" id="lp_order_amount" value="" step="0.001" min="0" data-param="order_amount" placeholder="订单量">
+        </div>
+        <div class="live-param-row">
+          <div class="lp-label"><span class="lp-name">inventory_target %</span><span class="lp-val" id="lp_inv_target_val">50</span></div>
+          <input type="range" id="lp_inv_target" min="0" max="100" value="50" step="1" data-param="inventory_target_base_pct">
+        </div>
+        <div class="live-param-row">
+          <div class="lp-label"><span class="lp-name">order_levels</span><span class="lp-val" id="lp_order_levels_val">1</span></div>
+          <input type="range" id="lp_order_levels" min="1" max="5" value="1" step="1" data-param="order_levels">
+        </div>
+        <div class="live-param-row">
+          <div class="lp-label"><span class="lp-name">fee_rate %</span><span class="lp-val" id="lp_fee_rate_val">-</span></div>
+          <input type="number" id="lp_fee_rate" value="" step="0.001" min="0" data-param="fee_rate" placeholder="手续费率">
+        </div>
+        <div class="live-param-row">
+          <div class="lp-checkbox">
+            <input type="checkbox" id="lp_add_costs" data-param="add_transaction_costs">
+            <label for="lp_add_costs">add_transaction_costs</label>
+          </div>
+        </div>
+        <button class="live-reset-btn" id="liveResetBtn">重置组合</button>
+      </div>
+
+      <!-- Portfolio panel -->
+      <div class="live-panel">
+        <div class="live-panel-title">组合状态</div>
+        <div class="live-stat-grid">
+          <div class="live-stat"><span class="ls-label">Base 余额</span><span class="ls-val green" id="ls_base_bal">-</span></div>
+          <div class="live-stat"><span class="ls-label">Quote 余额</span><span class="ls-val cyan" id="ls_quote_bal">-</span></div>
+          <div class="live-stat"><span class="ls-label">总组合价值</span><span class="ls-val gold" id="ls_total_val">-</span></div>
+          <div class="live-stat"><span class="ls-label">成交笔数</span><span class="ls-val" id="ls_fill_count">0</span></div>
+        </div>
+      </div>
+
+      <!-- Fills list -->
+      <div class="live-panel">
+        <div class="live-panel-title">成交记录</div>
+        <div class="live-fills-list" id="liveFillsList">
+          <div style="color:var(--text-dim);font-size:0.8rem;text-align:center;padding:16px;">暂无成交</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== JAVASCRIPT ===================== -->
+<script>
+// ========== TAB SWITCHING ==========
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+  });
+});
+
+// ========== UTILITY ==========
+function dpr() { return window.devicePixelRatio || 1; }
+function setupCanvas(canvas) {
+  const r = canvas.getBoundingClientRect();
+  const d = dpr();
+  canvas.width = r.width * d;
+  canvas.height = r.height * d;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(d, d);
+  return { ctx, w: r.width, h: r.height };
+}
+
+// ========== TAB 1: THEORY ANIMATION ==========
+(function() {
+  const slider = document.getElementById('theoryQSlider');
+  const valEl = document.getElementById('theoryQVal');
+  const canvas = document.getElementById('theoryCanvas');
+
+  function draw() {
+    const { ctx, w, h } = setupCanvas(canvas);
+    const q = parseInt(slider.value) / 100;
+    valEl.textContent = q.toFixed(2);
+
+    const midPrice = 1000;
+    const gamma = 1, sigma = 2, T = 1, kappa = 1.5;
+    const r = midPrice - q * gamma * sigma * T;
+    const spread = gamma * sigma * T + 2 * Math.log(1 + gamma / kappa) / gamma;
+    const bid = r - spread / 2;
+    const ask = r + spread / 2;
+
+    const margin = { l: 60, r: 30, t: 20, b: 35 };
+    const cw = w - margin.l - margin.r;
+    const ch = h - margin.t - margin.b;
+
+    const priceMin = midPrice - 15;
+    const priceMax = midPrice + 15;
+    const px = p => margin.l + (p - priceMin) / (priceMax - priceMin) * cw;
+
+    ctx.clearRect(0, 0, w, h);
+
+    // grid
+    ctx.strokeStyle = '#1e2a3a';
+    ctx.lineWidth = 0.5;
+    for (let p = Math.ceil(priceMin); p <= priceMax; p += 2) {
+      const x = px(p);
+      ctx.beginPath(); ctx.moveTo(x, margin.t); ctx.lineTo(x, h - margin.b); ctx.stroke();
+      ctx.fillStyle = '#4a5568'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(p.toFixed(0), x, h - margin.b + 14);
+    }
+
+    const cy = margin.t + ch * 0.5;
+
+    // spread zone
+    ctx.fillStyle = 'rgba(0,212,255,0.06)';
+    ctx.fillRect(px(bid), margin.t, px(ask) - px(bid), ch);
+
+    // mid price line
+    ctx.strokeStyle = '#6b7c93'; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]);
+    ctx.beginPath(); ctx.moveTo(px(midPrice), margin.t); ctx.lineTo(px(midPrice), h - margin.b); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // reservation price line
+    ctx.strokeStyle = '#ffd700'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(px(r), margin.t); ctx.lineTo(px(r), h - margin.b); ctx.stroke();
+
+    // bid line
+    ctx.strokeStyle = '#00ff88'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(px(bid), margin.t); ctx.lineTo(px(bid), h - margin.b); ctx.stroke();
+
+    // ask line
+    ctx.strokeStyle = '#ff4444'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(px(ask), margin.t); ctx.lineTo(px(ask), h - margin.b); ctx.stroke();
+
+    // labels
+    ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillStyle = '#6b7c93'; ctx.fillText('Mid ' + midPrice.toFixed(1), px(midPrice), margin.t - 5);
+    ctx.fillStyle = '#ffd700'; ctx.fillText('r = ' + r.toFixed(2), px(r), cy - 20);
+    ctx.fillStyle = '#00ff88'; ctx.fillText('Bid ' + bid.toFixed(2), px(bid), cy + 30);
+    ctx.fillStyle = '#ff4444'; ctx.fillText('Ask ' + ask.toFixed(2), px(ask), cy + 30);
+
+    // arrows showing shift
+    if (Math.abs(q) > 0.01) {
+      const arrowY = cy;
+      ctx.strokeStyle = '#ffd700'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(px(midPrice), arrowY); ctx.lineTo(px(r), arrowY); ctx.stroke();
+      // arrowhead
+      const dir = r > midPrice ? 1 : -1;
+      ctx.beginPath();
+      ctx.moveTo(px(r), arrowY);
+      ctx.lineTo(px(r) - dir * 8, arrowY - 5);
+      ctx.lineTo(px(r) - dir * 8, arrowY + 5);
+      ctx.closePath();
+      ctx.fillStyle = '#ffd700'; ctx.fill();
+    }
+
+    // q indicator bar
+    const barY = h - margin.b + 24;
+    // (will be clipped, so not rendering below canvas)
+
+    // legend bottom-left
+    ctx.font = '10px sans-serif'; ctx.textAlign = 'left';
+    const legendY = h - 6;
+    let lx = margin.l;
+    [['Mid Price', '#6b7c93'], ['保留价格 r', '#ffd700'], ['Bid', '#00ff88'], ['Ask', '#ff4444']].forEach(([label, color]) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(lx, legendY - 7, 12, 3);
+      ctx.fillStyle = '#8899aa'; ctx.fillText(label, lx + 16, legendY);
+      lx += ctx.measureText(label).width + 30;
+    });
+
+    // q label
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillStyle = q > 0 ? '#ff4444' : q < 0 ? '#00ff88' : '#6b7c93';
+    ctx.textAlign = 'right';
+    const qlabel = q > 0 ? '持有过多 base -> 压低卖价' : q < 0 ? '持有过少 base -> 抬高买价' : '库存平衡';
+    ctx.fillText('q=' + q.toFixed(2) + '  ' + qlabel, w - margin.r, margin.t + 16);
+  }
+
+  slider.addEventListener('input', draw);
+  window.addEventListener('resize', draw);
+  setTimeout(draw, 50);
+})();
+
+
+// ========== TAB 2: PARAMETER LAB ==========
+(function() {
+  const canvas = document.getElementById('labCanvas');
+
+  // param elements
+  const els = {};
+  ['gamma','sigma','kappa','eta','T','inv','base','quote','minspread','amount','speed'].forEach(k => {
+    els[k] = document.getElementById('lab_' + k);
+    els[k + '_val'] = document.getElementById('lab_' + k + '_val');
+  });
+
+  // Price simulation state
+  let priceHistory = [];
+  let midPrice = 1000;
+  const maxPoints = 300;
+
+  function resetSim() {
+    midPrice = 1000;
+    priceHistory = [];
+    for (let i = 0; i < maxPoints; i++) priceHistory.push(midPrice);
+  }
+  resetSim();
+  document.getElementById('labResetBtn').addEventListener('click', resetSim);
+
+  function getParams() {
+    const gamma = parseFloat(els.gamma.value);
+    const sigma = parseFloat(els.sigma.value);
+    const kappa = parseFloat(els.kappa.value);
+    const eta = parseFloat(els.eta.value);
+    const T = parseFloat(els.T.value);
+    const invTarget = parseFloat(els.inv.value) / 100;
+    const baseBalance = parseFloat(els.base.value);
+    const quoteBalance = parseFloat(els.quote.value);
+    const minSpreadPct = parseFloat(els.minspread.value);
+    const orderAmount = parseFloat(els.amount.value);
+    const speed = parseFloat(els.speed.value);
+
+    // update display values
+    els.gamma_val.textContent = gamma.toFixed(2);
+    els.sigma_val.textContent = sigma.toFixed(2);
+    els.kappa_val.textContent = kappa.toFixed(2);
+    els.eta_val.textContent = eta.toFixed(2);
+    els.T_val.textContent = T.toFixed(2);
+    els.inv_val.textContent = Math.round(invTarget * 100) + '%';
+    els.base_val.textContent = baseBalance.toFixed(1);
+    els.quote_val.textContent = Math.round(quoteBalance);
+    els.minspread_val.textContent = minSpreadPct.toFixed(2) + '%';
+    els.amount_val.textContent = orderAmount.toFixed(2);
+    els.speed_val.textContent = speed.toFixed(1) + 'x';
+
+    return { gamma, sigma, kappa, eta, T, invTarget, baseBalance, quoteBalance, minSpreadPct, orderAmount, speed };
+  }
+
+  function calculate(s, params) {
+    const { gamma, sigma, kappa, eta, T, invTarget, baseBalance, quoteBalance, minSpreadPct, orderAmount } = params;
+    const baseValue = baseBalance * s;
+    const totalValue = baseValue + quoteBalance;
+    const inventoryBase = totalValue / s;
+    const targetBase = invTarget * inventoryBase;
+    const q = inventoryBase === 0 ? 0 : (baseBalance - targetBase) / inventoryBase;
+
+    const r = s - q * gamma * sigma * T;
+    const spread = gamma * sigma * T + 2 * Math.log(1 + gamma / kappa) / gamma;
+
+    const minSpread = s * minSpreadPct / 100;
+    const maxLimitBid = s - minSpread / 2;
+    const minLimitAsk = s + minSpread / 2;
+
+    const optBid = Math.min(r - spread / 2, maxLimitBid);
+    const optAsk = Math.max(r + spread / 2, minLimitAsk);
+
+    let buySize = orderAmount;
+    let sellSize = orderAmount;
+    if (q > 0) buySize *= Math.exp(-eta * q);
+    if (q < 0) sellSize *= Math.exp(eta * q);
+
+    return { r, spread, optBid, optAsk, q, buySize, sellSize };
+  }
+
+  function drawLab() {
+    const { ctx, w, h } = setupCanvas(canvas);
+    const params = getParams();
+
+    // evolve price
+    const drift = 0;
+    const vol = params.sigma * params.speed * 0.3;
+    midPrice += drift + vol * (Math.random() - 0.5) * 2;
+    priceHistory.push(midPrice);
+    if (priceHistory.length > maxPoints) priceHistory.shift();
+
+    const s = midPrice;
+    const calc = calculate(s, params);
+
+    // Update computed values
+    document.getElementById('cv_mid').textContent = s.toFixed(2);
+    document.getElementById('cv_res').textContent = calc.r.toFixed(2);
+    document.getElementById('cv_spread').textContent = calc.spread.toFixed(4);
+    document.getElementById('cv_bid').textContent = calc.optBid.toFixed(2);
+    document.getElementById('cv_ask').textContent = calc.optAsk.toFixed(2);
+    document.getElementById('cv_q').textContent = calc.q.toFixed(4);
+    document.getElementById('cv_buysize').textContent = calc.buySize.toFixed(4);
+    document.getElementById('cv_sellsize').textContent = calc.sellSize.toFixed(4);
+
+    // compute price range
+    let pMin = Infinity, pMax = -Infinity;
+    for (const p of priceHistory) { pMin = Math.min(pMin, p); pMax = Math.max(pMax, p); }
+    // include bid/ask
+    pMin = Math.min(pMin, calc.optBid);
+    pMax = Math.max(pMax, calc.optAsk);
+    const pPad = (pMax - pMin) * 0.15 || 5;
+    pMin -= pPad; pMax += pPad;
+
+    const margin = { l: 65, r: 20, t: 20, b: 30 };
+    const cw = w - margin.l - margin.r;
+    const ch = h - margin.t - margin.b;
+
+    const px = i => margin.l + (i / (maxPoints - 1)) * cw;
+    const py = p => margin.t + (1 - (p - pMin) / (pMax - pMin)) * ch;
+
+    ctx.clearRect(0, 0, w, h);
+
+    // grid
+    ctx.strokeStyle = '#1a2235'; ctx.lineWidth = 0.5;
+    const priceStep = Math.pow(10, Math.floor(Math.log10(pMax - pMin))) / 2 || 1;
+    for (let p = Math.ceil(pMin / priceStep) * priceStep; p <= pMax; p += priceStep) {
+      const y = py(p);
+      ctx.beginPath(); ctx.moveTo(margin.l, y); ctx.lineTo(w - margin.r, y); ctx.stroke();
+      ctx.fillStyle = '#4a5568'; ctx.font = '10px monospace'; ctx.textAlign = 'right';
+      ctx.fillText(p.toFixed(1), margin.l - 6, y + 3);
+    }
+
+    const n = priceHistory.length;
+
+    // filled area between bid and mid
+    ctx.fillStyle = 'rgba(0,255,136,0.06)';
+    ctx.beginPath();
+    ctx.moveTo(px(0), py(priceHistory[0]));
+    for (let i = 1; i < n; i++) ctx.lineTo(px(i), py(priceHistory[i]));
+    // compute bid line for each point
+    for (let i = n - 1; i >= 0; i--) {
+      const c = calculate(priceHistory[i], params);
+      ctx.lineTo(px(i), py(c.optBid));
+    }
+    ctx.closePath(); ctx.fill();
+
+    // filled area between ask and mid
+    ctx.fillStyle = 'rgba(255,68,68,0.06)';
+    ctx.beginPath();
+    ctx.moveTo(px(0), py(priceHistory[0]));
+    for (let i = 1; i < n; i++) ctx.lineTo(px(i), py(priceHistory[i]));
+    for (let i = n - 1; i >= 0; i--) {
+      const c = calculate(priceHistory[i], params);
+      ctx.lineTo(px(i), py(c.optAsk));
+    }
+    ctx.closePath(); ctx.fill();
+
+    // reservation price line
+    ctx.strokeStyle = '#ffd700'; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const c = calculate(priceHistory[i], params);
+      i === 0 ? ctx.moveTo(px(i), py(c.r)) : ctx.lineTo(px(i), py(c.r));
+    }
+    ctx.stroke();
+
+    // bid line
+    ctx.strokeStyle = '#00ff88'; ctx.lineWidth = 1;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const c = calculate(priceHistory[i], params);
+      i === 0 ? ctx.moveTo(px(i), py(c.optBid)) : ctx.lineTo(px(i), py(c.optBid));
+    }
+    ctx.stroke();
+
+    // ask line
+    ctx.strokeStyle = '#ff4444'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const c = calculate(priceHistory[i], params);
+      i === 0 ? ctx.moveTo(px(i), py(c.optAsk)) : ctx.lineTo(px(i), py(c.optAsk));
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // mid price line (on top)
+    ctx.strokeStyle = '#00d4ff'; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      i === 0 ? ctx.moveTo(px(i), py(priceHistory[i])) : ctx.lineTo(px(i), py(priceHistory[i]));
+    }
+    ctx.stroke();
+
+    // legend
+    ctx.font = '11px sans-serif'; ctx.textAlign = 'left';
+    let lx = margin.l + 10, ly = margin.t + 16;
+    [['中间价', '#00d4ff'], ['保留价格', '#ffd700'], ['买价 (Bid)', '#00ff88'], ['卖价 (Ask)', '#ff4444']].forEach(([label, color]) => {
+      ctx.fillStyle = color; ctx.fillRect(lx, ly - 7, 14, 3);
+      ctx.fillStyle = '#8899aa'; ctx.fillText(label, lx + 18, ly);
+      lx += ctx.measureText(label).width + 36;
+    });
+
+    requestAnimationFrame(drawLab);
+  }
+
+  // bind all param inputs to trigger update (cosmetic only, animation runs continuously)
+  ['gamma','sigma','kappa','eta','T','inv','base','quote','minspread','amount','speed'].forEach(k => {
+    els[k].addEventListener('input', () => getParams());
+  });
+
+  setTimeout(() => requestAnimationFrame(drawLab), 100);
+})();
+
+
+// ========== TAB 3: ORDER BOOK ==========
+(function() {
+  const obCanvas = document.getElementById('obCanvas');
+  const depthCanvas = document.getElementById('depthCanvas');
+  const qSlider = document.getElementById('ob_q');
+  const levelsSlider = document.getElementById('ob_levels');
+  const levelDistSlider = document.getElementById('ob_leveldist');
+
+  function getObParams() {
+    const q = parseInt(qSlider.value) / 100;
+    const levels = parseInt(levelsSlider.value);
+    const levelDist = parseInt(levelDistSlider.value);
+    document.getElementById('ob_q_val').textContent = q.toFixed(2);
+    document.getElementById('ob_levels_val').textContent = levels;
+    document.getElementById('ob_leveldist_val').textContent = levelDist + '%';
+    return { q, levels, levelDist };
+  }
+
+  // Generate fake order book
+  function genOrderBook(midPrice) {
+    const bids = [], asks = [];
+    for (let i = 1; i <= 20; i++) {
+      const bp = midPrice - i * 0.5 - Math.random() * 0.3;
+      const ap = midPrice + i * 0.5 + Math.random() * 0.3;
+      const bSize = 2 + Math.random() * 8 + Math.max(0, 10 - i) * 2;
+      const aSize = 2 + Math.random() * 8 + Math.max(0, 10 - i) * 2;
+      bids.push({ price: bp, size: bSize });
+      asks.push({ price: ap, size: aSize });
+    }
+    bids.sort((a, b) => b.price - a.price);
+    asks.sort((a, b) => a.price - b.price);
+    return { bids, asks };
+  }
+
+  const midPrice = 1000;
+  const book = genOrderBook(midPrice);
+
+  function drawOB() {
+    const params = getObParams();
+    const { q, levels, levelDist } = params;
+
+    // calculate strategy prices
+    const gamma = 1, sigma = 2, T = 1, kappa = 1.5;
+    const r = midPrice - q * gamma * sigma * T;
+    const spread = gamma * sigma * T + 2 * Math.log(1 + gamma / kappa) / gamma;
+    const optBid = r - spread / 2;
+    const optAsk = r + spread / 2;
+
+    // multi-level orders
+    const levelStep = (spread / 2 / 100) * levelDist;
+    const strategyBids = [];
+    const strategyAsks = [];
+    for (let i = 0; i < levels; i++) {
+      strategyBids.push({ price: optBid - i * levelStep, size: 1 });
+      strategyAsks.push({ price: optAsk + i * levelStep, size: 1 });
+    }
+
+    // ---- Order Book View ----
+    {
+      const { ctx, w, h } = setupCanvas(obCanvas);
+      ctx.clearRect(0, 0, w, h);
+
+      const margin = { l: 16, r: 16, t: 30, b: 16 };
+      const midX = w / 2;
+      const rowH = 22;
+      const maxRows = Math.min(20, Math.floor((h - margin.t - margin.b) / rowH));
+
+      const maxSize = Math.max(...book.bids.map(o => o.size), ...book.asks.map(o => o.size));
+      const barMaxW = (w / 2 - 80);
+
+      // header
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillStyle = '#00ff88'; ctx.textAlign = 'center';
+      ctx.fillText('买单 (Bids)', w * 0.25, 20);
+      ctx.fillStyle = '#ff4444';
+      ctx.fillText('卖单 (Asks)', w * 0.75, 20);
+      ctx.fillStyle = '#4a5568';
+      ctx.fillText('|', midX, 20);
+
+      for (let i = 0; i < maxRows && i < book.bids.length; i++) {
+        const y = margin.t + i * rowH;
+        const bid = book.bids[i];
+        const ask = book.asks[i];
+
+        // bid bar (right to left from center)
+        const bw = (bid.size / maxSize) * barMaxW;
+        ctx.fillStyle = 'rgba(0,255,136,0.12)';
+        ctx.fillRect(midX - 4 - bw, y + 2, bw, rowH - 4);
+
+        // check if this is a strategy level
+        const isBidStrategy = strategyBids.some(sb => Math.abs(sb.price - bid.price) < 0.8);
+        ctx.font = '11px monospace';
+        ctx.textAlign = 'right';
+        ctx.fillStyle = isBidStrategy ? '#ffd700' : '#00ff88';
+        ctx.fillText(bid.price.toFixed(2), midX - bw - 10, y + rowH / 2 + 4);
+        ctx.fillStyle = '#6b7c93'; ctx.textAlign = 'left';
+        ctx.fillText(bid.size.toFixed(1), midX - bw + 4, y + rowH / 2 + 4);
+
+        // ask bar (left to right from center)
+        const aw = (ask.size / maxSize) * barMaxW;
+        ctx.fillStyle = 'rgba(255,68,68,0.12)';
+        ctx.fillRect(midX + 4, y + 2, aw, rowH - 4);
+
+        const isAskStrategy = strategyAsks.some(sa => Math.abs(sa.price - ask.price) < 0.8);
+        ctx.fillStyle = isAskStrategy ? '#ffd700' : '#ff4444';
+        ctx.textAlign = 'left';
+        ctx.fillText(ask.price.toFixed(2), midX + aw + 10, y + rowH / 2 + 4);
+        ctx.fillStyle = '#6b7c93'; ctx.textAlign = 'right';
+        ctx.fillText(ask.size.toFixed(1), midX + aw - 4, y + rowH / 2 + 4);
+      }
+
+      // Draw strategy order markers
+      ctx.font = 'bold 10px sans-serif';
+      strategyBids.forEach((sb, idx) => {
+        const row = book.bids.findIndex(b => b.price <= sb.price);
+        if (row >= 0 && row < maxRows) {
+          const y = margin.t + row * rowH + rowH / 2;
+          ctx.fillStyle = '#ffd700';
+          ctx.textAlign = 'center';
+          ctx.fillText('\u25B6 L' + (idx + 1), margin.l + 20, y + 4);
+        }
+      });
+      strategyAsks.forEach((sa, idx) => {
+        const row = book.asks.findIndex(a => a.price >= sa.price);
+        if (row >= 0 && row < maxRows) {
+          const y = margin.t + row * rowH + rowH / 2;
+          ctx.fillStyle = '#ffd700';
+          ctx.textAlign = 'center';
+          ctx.fillText('L' + (idx + 1) + ' \u25C0', w - margin.r - 20, y + 4);
+        }
+      });
+
+      // mid price line
+      ctx.strokeStyle = '#00d4ff'; ctx.lineWidth = 1;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(midX, margin.t); ctx.lineTo(midX, h - margin.b); ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Info box
+      ctx.font = '10px sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = '#6b7c93';
+      ctx.fillText('Mid: ' + midPrice.toFixed(2) + '  |  r: ' + r.toFixed(2) + '  |  Spread: ' + spread.toFixed(4), margin.l, h - 4);
+      ctx.fillStyle = '#ffd700'; ctx.textAlign = 'right';
+      ctx.fillText('\u25B6 = A-S 策略订单位置', w - margin.r, h - 4);
+    }
+
+    // ---- Depth Chart ----
+    {
+      const { ctx, w, h } = setupCanvas(depthCanvas);
+      ctx.clearRect(0, 0, w, h);
+
+      const margin = { l: 50, r: 20, t: 30, b: 35 };
+      const cw = w - margin.l - margin.r;
+      const ch = h - margin.t - margin.b;
+
+      // cumulative
+      let cumBids = [], cumAsks = [];
+      let sum = 0;
+      for (const b of [...book.bids].reverse()) { sum += b.size; cumBids.push({ price: b.price, cum: sum }); }
+      cumBids.reverse();
+      sum = 0;
+      for (const a of book.asks) { sum += a.size; cumAsks.push({ price: a.price, cum: sum }); }
+
+      const allPrices = [...cumBids.map(o => o.price), ...cumAsks.map(o => o.price)];
+      const pMin = Math.min(...allPrices) - 1;
+      const pMax = Math.max(...allPrices) + 1;
+      const cumMax = Math.max(...cumBids.map(o => o.cum), ...cumAsks.map(o => o.cum));
+
+      const px = p => margin.l + (p - pMin) / (pMax - pMin) * cw;
+      const py = c => margin.t + (1 - c / cumMax) * ch;
+
+      // axes
+      ctx.strokeStyle = '#1e2a3a'; ctx.lineWidth = 0.5;
+      for (let p = Math.ceil(pMin); p <= pMax; p += 2) {
+        const x = px(p);
+        ctx.beginPath(); ctx.moveTo(x, margin.t); ctx.lineTo(x, h - margin.b); ctx.stroke();
+        ctx.fillStyle = '#4a5568'; ctx.font = '10px monospace'; ctx.textAlign = 'center';
+        ctx.fillText(p.toFixed(0), x, h - margin.b + 14);
+      }
+      for (let c = 0; c <= cumMax; c += Math.ceil(cumMax / 5)) {
+        const y = py(c);
+        ctx.beginPath(); ctx.moveTo(margin.l, y); ctx.lineTo(w - margin.r, y); ctx.stroke();
+        ctx.fillStyle = '#4a5568'; ctx.font = '10px monospace'; ctx.textAlign = 'right';
+        ctx.fillText(c.toFixed(0), margin.l - 6, y + 3);
+      }
+
+      // bid depth
+      ctx.fillStyle = 'rgba(0,255,136,0.15)';
+      ctx.beginPath(); ctx.moveTo(px(cumBids[0].price), py(0));
+      for (const b of cumBids) ctx.lineTo(px(b.price), py(b.cum));
+      ctx.lineTo(px(cumBids[cumBids.length - 1].price), py(0));
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#00ff88'; ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let i = 0; i < cumBids.length; i++) {
+        i === 0 ? ctx.moveTo(px(cumBids[i].price), py(cumBids[i].cum)) : ctx.lineTo(px(cumBids[i].price), py(cumBids[i].cum));
+      }
+      ctx.stroke();
+
+      // ask depth
+      ctx.fillStyle = 'rgba(255,68,68,0.15)';
+      ctx.beginPath(); ctx.moveTo(px(cumAsks[0].price), py(0));
+      for (const a of cumAsks) ctx.lineTo(px(a.price), py(a.cum));
+      ctx.lineTo(px(cumAsks[cumAsks.length - 1].price), py(0));
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#ff4444'; ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let i = 0; i < cumAsks.length; i++) {
+        i === 0 ? ctx.moveTo(px(cumAsks[i].price), py(cumAsks[i].cum)) : ctx.lineTo(px(cumAsks[i].price), py(cumAsks[i].cum));
+      }
+      ctx.stroke();
+
+      // strategy order markers
+      ctx.setLineDash([4, 3]);
+      strategyBids.forEach((sb, idx) => {
+        ctx.strokeStyle = '#ffd700'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(px(sb.price), margin.t); ctx.lineTo(px(sb.price), h - margin.b); ctx.stroke();
+        ctx.fillStyle = '#ffd700'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('B' + (idx + 1), px(sb.price), margin.t - 5);
+      });
+      strategyAsks.forEach((sa, idx) => {
+        ctx.strokeStyle = '#ff8c00'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(px(sa.price), margin.t); ctx.lineTo(px(sa.price), h - margin.b); ctx.stroke();
+        ctx.fillStyle = '#ff8c00'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('A' + (idx + 1), px(sa.price), margin.t - 5);
+      });
+      ctx.setLineDash([]);
+
+      // mid price
+      ctx.strokeStyle = '#00d4ff'; ctx.lineWidth = 1;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath(); ctx.moveTo(px(midPrice), margin.t); ctx.lineTo(px(midPrice), h - margin.b); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#00d4ff'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('Mid', px(midPrice), margin.t - 5);
+
+      // reservation price
+      ctx.strokeStyle = '#ffd700'; ctx.lineWidth = 1;
+      ctx.setLineDash([2, 2]);
+      ctx.beginPath(); ctx.moveTo(px(r), margin.t + 10); ctx.lineTo(px(r), h - margin.b); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#ffd700'; ctx.font = '10px sans-serif';
+      ctx.fillText('r', px(r), margin.t + 8);
+
+      // title
+      ctx.font = 'bold 11px sans-serif'; ctx.fillStyle = '#8899aa'; ctx.textAlign = 'left';
+      ctx.fillText('累计深度 (Cumulative Depth)', margin.l, margin.t - 10);
+      ctx.textAlign = 'right'; ctx.fillStyle = '#ffd700'; ctx.font = '10px sans-serif';
+      ctx.fillText('B = Bid 订单  A = Ask 订单', w - margin.r, h - margin.b + 28);
+    }
+  }
+
+  [qSlider, levelsSlider, levelDistSlider].forEach(el => el.addEventListener('input', drawOB));
+  window.addEventListener('resize', drawOB);
+  setTimeout(drawOB, 100);
+})();
+
+
+// ========== TAB 4: STRATEGY FLOW ==========
+(function() {
+  const steps = [
+    {
+      title: '1. 收集市场变量',
+      sub: 'c_collect_market_variables()',
+      detail: `<h3>步骤 1：收集市场变量</h3>
+        <p><span class="code-ref">c_collect_market_variables()</span> &mdash; 行 670-681</p>
+        <p>每个 tick 周期开始时，采集以下数据：</p>
+        <ul style="margin:8px 0 8px 20px;color:var(--text);">
+          <li><strong>中间价 (mid price)</strong>：通过 OrderBookAssetPriceDelegate 获取</li>
+          <li><strong>波动率样本</strong>：将当前价格加入 InstantVolatilityIndicator 的缓冲区</li>
+          <li><strong>交易强度</strong>：调用 TradingIntensityIndicator.calculate() 更新</li>
+          <li><strong>余额信息</strong>：读取 base 和 quote 资产余额</li>
+        </ul>
+        <div class="insight-box">波动率和交易强度指标需要填满缓冲区（默认 200 个 tick）后才可用。在此之前算法处于"预热"状态，不会下单。</div>`
+    },
+    {
+      title: '2. 测量订单簿流动性',
+      sub: 'c_measure_order_book_liquidity()',
+      detail: `<h3>步骤 2：测量订单簿流动性</h3>
+        <p><span class="code-ref">c_measure_order_book_liquidity()</span> &mdash; 行 699-711</p>
+        <p>从 TradingIntensityIndicator 获取两个关键参数：</p>
+        <ul style="margin:8px 0 8px 20px;color:var(--text);">
+          <li><strong>&alpha; (alpha)</strong>：订单到达率的基线强度</li>
+          <li><strong>&kappa; (kappa)</strong>：价格深度衰减因子，反映不同价格层级的流动性分布</li>
+        </ul>
+        <p style="color:var(--text);">&alpha; 和 &kappa; 通过拟合历史交易数据中的"价格偏移 vs 成交频率"关系来估算。</p>
+        <div class="insight-box">&kappa; 是最优价差公式中的关键参数。&kappa; 越大意味着订单簿越深（流动性好），做市商可以用更窄的价差获利。</div>`
+    },
+    {
+      title: '3. 计算保留价格和最优价差',
+      sub: 'c_calculate_reservation_price_and_optimal_spread()',
+      detail: `<h3>步骤 3：计算保留价格和最优价差</h3>
+        <p><span class="code-ref">c_calculate_reservation_price_and_optimal_spread()</span> &mdash; 行 713-778</p>
+        <div class="formula-box" style="text-align:left;font-size:0.85rem;">
+          inventory = quote_balance / price + base_balance<br>
+          q_target = inventory * inventory_target_base_pct / 100<br>
+          q = (base_balance - q_target) / inventory<br><br>
+          r = price - q * &gamma; * &sigma; * T<br>
+          &delta; = &gamma; * &sigma; * T + 2 * ln(1 + &gamma;/&kappa;) / &gamma;<br><br>
+          optimal_bid = min(r - &delta;/2, price - min_spread/2)<br>
+          optimal_ask = max(r + &delta;/2, price + min_spread/2)
+        </div>
+        <div class="insight-box warn">
+          <strong>源码注释重要说明：</strong>论文原始公式存在几处问题 &mdash; 单位不一致、波动率自我抵消、风险因子部分抵消。
+          Hummingbot 的实现使用标准差（非方差），使 &gamma; 归一化为波动率的缩放比例，保证在不同价位资产间行为一致。
+        </div>`
+    },
+    {
+      title: '4. 创建基础订单提案',
+      sub: 'c_create_base_proposal()',
+      detail: `<h3>步骤 4：创建基础订单提案</h3>
+        <p><span class="code-ref">c_create_base_proposal()</span> &mdash; 行 918-934</p>
+        <p>根据配置选择三种创建模式之一：</p>
+        <ol style="margin:8px 0 8px 20px;color:var(--text);">
+          <li><strong>order_override 模式</strong>：用户自定义每个层级的价差和数量</li>
+          <li><strong>order_levels 模式</strong>（多层级）：基于最优 bid/ask 向外扩展多个层级</li>
+          <li><strong>基础模式</strong>：单层级，直接使用 optimal_bid 和 optimal_ask</li>
+        </ol>
+        <p style="color:var(--text);">生成 Proposal 对象，包含 buys 列表和 sells 列表，每项含 price 和 size。</p>`
+    },
+    {
+      title: '5. 应用 Eta 订单量调整',
+      sub: 'c_apply_order_amount_eta_transformation()',
+      detail: `<h3>步骤 5：应用 Eta 订单量调整</h3>
+        <p><span class="code-ref">c_apply_order_amount_eta_transformation()</span> &mdash; 行 1081-1115</p>
+        <p>根据库存偏差方向，用指数衰减调整订单量：</p>
+        <div class="formula-box" style="text-align:left;font-size:0.85rem;">
+          q = (base_balance - q_target) / inventory<br><br>
+          if q &gt; 0: buy_size *= exp(-&eta; * q)  // 库存过多，减少买入<br>
+          if q &lt; 0: sell_size *= exp(&eta; * q)   // 库存不足，减少卖出
+        </div>
+        <div class="insight-box">仅当 order_override 未激活时才执行此调整。这是除价格调整外的第二道库存管理机制。</div>`
+    },
+    {
+      title: '6. 应用订单价格修饰',
+      sub: 'c_apply_order_price_modifiers()',
+      detail: `<h3>步骤 6：应用订单价格修饰</h3>
+        <p><span class="code-ref">c_apply_order_price_modifiers()</span> &mdash; 行 960-968</p>
+        <p>依次应用两个可选的价格修饰器：</p>
+        <ol style="margin:8px 0 8px 20px;color:var(--text);">
+          <li><strong>订单优化 (order_optimization)</strong>：将报价贴近盘口最优价 &mdash; 如果算法报价在最优买价之上（买单）或最优卖价之下（卖单），则"吃掉"该价位，贴近真实盘口。提高成交率。</li>
+          <li><strong>交易成本 (add_transaction_costs)</strong>：自动将手续费加入报价。买单价格下调 fee%，卖单价格上调 fee%，确保价差覆盖交易成本。</li>
+        </ol>`
+    },
+    {
+      title: '7. 应用预算约束',
+      sub: 'c_apply_budget_constraint()',
+      detail: `<h3>步骤 7：应用预算约束</h3>
+        <p><span class="code-ref">c_apply_budget_constraint()</span> &mdash; 行 983-1027</p>
+        <p>确保订单不超过可用余额：</p>
+        <ul style="margin:8px 0 8px 20px;color:var(--text);">
+          <li><strong>买单</strong>：检查 quote 余额是否足够（含手续费），不足则按比例缩减</li>
+          <li><strong>卖单</strong>：检查 base 余额是否足够，不足则按比例缩减</li>
+          <li>余额为零的订单直接移除</li>
+        </ul>
+        <div class="insight-box warn">计算可用余额时会加回当前活跃的非挂单订单占用的冻结金额，避免重复扣减。</div>`
+    },
+    {
+      title: '8. 取消过期订单',
+      sub: 'c_cancel_active_orders_on_max_age_limit()',
+      detail: `<h3>步骤 8：取消过期订单</h3>
+        <p><span class="code-ref">c_cancel_active_orders_on_max_age_limit()</span></p>
+        <p>遍历所有活跃订单，取消超过 <strong>max_order_age</strong>（默认 1800 秒）的订单。</p>
+        <div class="insight-box">这是独立于刷新周期的兜底机制。即使订单价格仍在容差范围内（不触发刷新取消），超时也会被强制取消。</div>`
+    },
+    {
+      title: '9. 取消偏移订单',
+      sub: 'c_cancel_active_orders()',
+      detail: `<h3>步骤 9：取消偏移订单</h3>
+        <p><span class="code-ref">c_cancel_active_orders()</span></p>
+        <p>比较当前活跃订单与新提案的价格差异：</p>
+        <ul style="margin:8px 0 8px 20px;color:var(--text);">
+          <li>如果价格偏差超过 <strong>order_refresh_tolerance_pct</strong>，取消旧订单</li>
+          <li>否则保留旧订单不动（减少不必要的取消/重下操作）</li>
+        </ul>
+        <p style="color:var(--text);">同时处理挂单 (hanging orders) 的取消逻辑：如果挂单偏离中间价超过 hanging_orders_cancel_pct，也会被取消。</p>`
+    },
+    {
+      title: '10. 执行新订单',
+      sub: 'c_execute_orders_proposal()',
+      detail: `<h3>步骤 10：执行新订单</h3>
+        <p><span class="code-ref">c_execute_orders_proposal()</span> &mdash; 行 563-564</p>
+        <p>将最终的 Proposal 提交到交易所：</p>
+        <ul style="margin:8px 0 8px 20px;color:var(--text);">
+          <li>通过 <strong>c_to_create_orders()</strong> 检查是否满足下单条件（时间约束、成交延迟等）</li>
+          <li>提交 limit order 到交易所</li>
+          <li>记录到 OrderTracker 和 HangingOrdersTracker</li>
+        </ul>
+        <div class="insight-box">如果最近有订单成交，会等待 <strong>filled_order_delay</strong>（默认 60 秒）后才允许下新单，避免连续成交导致库存快速偏离。</div>`
+    }
+  ];
+
+  const flowChart = document.getElementById('flowChart');
+  const flowDetail = document.getElementById('flowDetail');
+
+  steps.forEach((step, idx) => {
+    if (idx > 0) {
+      const arrow = document.createElement('div');
+      arrow.className = 'flow-arrow';
+      flowChart.appendChild(arrow);
+    }
+    const el = document.createElement('div');
+    el.className = 'flow-step' + (idx === 0 ? ' active' : '');
+    el.innerHTML = `<div class="step-num">${idx + 1}</div>
+      <div class="step-title">${step.title}</div>
+      <div class="step-sub">${step.sub}</div>`;
+    el.addEventListener('click', () => {
+      document.querySelectorAll('.flow-step').forEach(s => s.classList.remove('active'));
+      el.classList.add('active');
+      flowDetail.innerHTML = step.detail;
+    });
+    flowChart.appendChild(el);
+  });
+
+  // show first by default
+  flowDetail.innerHTML = steps[0].detail;
+})();
+
+
+// ========== TAB 5: SOURCE MAP ==========
+(function() {
+  const categories = [
+    {
+      name: '初始化与配置',
+      fns: [
+        { name: 'init_params()', lines: '73-131', desc: '策略初始化：创建 OrderTracker、设置所有状态变量、初始化 HangingOrdersTracker、解析执行模式和挂单模式配置。', maps: '策略生命周期 - 启动' },
+        { name: 'update_from_config_map()', lines: '352-355', desc: '从配置映射更新策略参数。每个 tick 开始时调用，确保热更新配置立即生效。', maps: '配置热更新' },
+        { name: 'get_config_map_execution_mode()', lines: '357-383', desc: '解析执行时间框架配置：infinite（无限）、from_date_to_date（固定时段）、daily_between_times（每日固定时段）。', maps: '时间框架 T' },
+        { name: 'get_config_map_hanging_orders()', lines: '385-403', desc: '解析挂单模式配置：是否启用挂单追踪、挂单取消阈值百分比。', maps: 'hanging_orders_mode' },
+        { name: 'get_config_map_indicators()', lines: '405-436', desc: '初始化/更新波动率指标和交易强度指标的缓冲区大小，计算预热所需 tick 数。', maps: '指标初始化' },
+      ]
+    },
+    {
+      name: '核心定价算法',
+      fns: [
+        { name: 'c_calculate_reservation_price_and_optimal_spread()', lines: '713-778', desc: '核心算法：计算保留价格 r = s - q*gamma*sigma*T，最优价差 delta = gamma*sigma*T + 2*ln(1+gamma/kappa)/gamma，以及 min_spread 约束后的 optimal_bid/ask。处理 infinite 和有限时间框架两种情况。', maps: '公式 1-3' },
+        { name: 'c_calculate_target_inventory()', lines: '782-804', desc: '计算目标库存量：将总资产价值按 inventory_target_base_pct 比例转换为 base 资产数量。', maps: '公式 1 中的 q_target' },
+        { name: 'c_calculate_inventory()', lines: '809-829', desc: '计算总库存量（以 base 计价）：base_balance + quote_balance / mid_price。', maps: '公式 1 中的 inventory' },
+        { name: 'c_measure_order_book_liquidity()', lines: '699-711', desc: '从 TradingIntensityIndicator 获取 alpha 和 kappa 参数，反映订单簿流动性特征。', maps: '公式 2 中的 kappa' },
+      ]
+    },
+    {
+      name: '订单构建',
+      fns: [
+        { name: 'c_create_base_proposal()', lines: '918-934', desc: '创建基础订单提案。根据配置选择三种模式：order_override > order_levels > basic（单层级）。', maps: '步骤 4' },
+        { name: '_create_basic_proposal()', lines: '899-913', desc: '最基础的提案：一个 buy + 一个 sell，使用 optimal_bid/ask 价格和配置的 order_amount。', maps: '单层级模式' },
+        { name: '_create_proposal_based_on_order_levels()', lines: '878-894', desc: '多层级提案：在 optimal_bid/ask 基础上，按 level_distances 百分比向外扩展多个层级。', maps: '多层级模式' },
+        { name: '_create_proposal_based_on_order_override()', lines: '854-873', desc: '自定义覆盖模式：按用户指定的价差百分比和数量创建订单，完全绕过算法计算。', maps: 'order_override 模式' },
+        { name: '_get_level_spreads()', lines: '846-852', desc: '计算多层级间距：level_step = (optimal_spread/2 / 100) * level_distances，等间距排列。', maps: '层级间距计算' },
+      ]
+    },
+    {
+      name: '订单修饰与约束',
+      fns: [
+        { name: 'c_apply_order_amount_eta_transformation()', lines: '1081-1115', desc: '根据 eta 和库存偏差 q 调整订单量。q>0 时减少买量 exp(-eta*q)，q<0 时减少卖量 exp(eta*q)。仅在非 order_override 模式下生效。', maps: '公式 4 - Eta 变换' },
+        { name: 'c_apply_order_price_modifiers()', lines: '960-968', desc: '依次调用订单优化和交易成本两个价格修饰器。', maps: '步骤 6 - 价格修饰' },
+        { name: 'c_apply_order_optimization()', lines: '1029-1079', desc: '订单优化：将买价贴近盘口最优买价上方一个 tick，卖价贴近盘口最优卖价下方一个 tick。使用 price_quantum 计算最小价格单位。', maps: 'order_optimization_enabled' },
+        { name: 'c_apply_add_transaction_costs()', lines: '1117-1129', desc: '将交易手续费加入报价：买价 *= (1 - fee%)，卖价 *= (1 + fee%)。确保每笔成交的价差能覆盖手续费。', maps: 'add_transaction_costs' },
+        { name: 'c_apply_budget_constraint()', lines: '983-1027', desc: '预算约束：检查 quote 余额是否够买、base 余额是否够卖。不足时按比例缩减订单量，余额为零则移除订单。', maps: '步骤 7 - 预算约束' },
+      ]
+    },
+    {
+      name: '执行与生命周期',
+      fns: [
+        { name: 'c_tick()', lines: '593-643', desc: '主循环入口：检查市场就绪状态、更新配置、采集市场变量、判断算法是否就绪、触发 process_tick 或预热倒计时。', maps: '主循环' },
+        { name: 'process_tick()', lines: '645-668', desc: '核心处理流程（仅在交易时段内执行）：计算报价 -> 验证 -> 创建提案 -> eta变换 -> 价格修饰 -> 预算约束 -> 取消旧单 -> 执行新单。', maps: '步骤 1-10 总流程' },
+        { name: 'c_execute_orders_proposal()', lines: '563-564', desc: '将最终订单提案提交到交易所执行。', maps: '步骤 10' },
+        { name: 'c_did_complete_order()', lines: '1165-1197', desc: '订单完全成交回调：更新成交计数、设置 filled_order_delay 延迟、记录最后成交价。非挂单成交时触发延迟。', maps: '成交处理' },
+        { name: 'c_is_algorithm_ready()', lines: '834-835', desc: '判断波动率和交易强度缓冲区是否已填满，决定算法是否可以开始工作。', maps: '预热检查' },
+        { name: 'c_start() / c_stop()', lines: '569-591', desc: '策略启动/停止：注册/注销事件、恢复挂单追踪、初始化执行状态。', maps: '生命周期' },
+      ]
+    },
+    {
+      name: '状态与展示',
+      fns: [
+        { name: 'format_status()', lines: '520-561', desc: '格式化策略状态报告：市场信息、资产余额、活跃订单列表、策略参数（gamma/alpha/kappa/volatility）、剩余交易时间。', maps: '状态面板' },
+        { name: 'pure_mm_assets_df()', lines: '438-458', desc: '生成资产面板 DataFrame：总余额、可用余额、当前价值、当前占比。', maps: '资产展示' },
+        { name: 'active_orders_df()', lines: '460-497', desc: '生成活跃订单 DataFrame：层级、类型、价格、价差、原始/调整量、存活时间。挂单标记为 "hang"。', maps: '订单展示' },
+        { name: 'c_get_adjusted_available_balance()', lines: '939-955', desc: '计算调整后可用余额：当前余额 + 活跃订单占用的冻结金额。用于预算约束计算。', maps: '余额计算' },
+      ]
+    }
+  ];
+
+  const container = document.getElementById('sourceContent');
+  let html = '<div class="insight-box" style="margin-bottom:20px;">以下函数映射基于 <strong>avellaneda_market_making.pyx</strong> 源码。行号对应 Cython (.pyx) 文件。</div>';
+
+  categories.forEach(cat => {
+    html += `<div class="src-category"><h3>${cat.name}</h3>`;
+    cat.fns.forEach(fn => {
+      html += `<div class="src-fn">
+        <div class="fn-header">
+          <span class="fn-name">${fn.name}</span>
+          <span class="fn-lines">行 ${fn.lines}</span>
+          <span class="badge badge-cyan">${fn.maps}</span>
+        </div>
+        <div class="fn-desc">${fn.desc}</div>
+      </div>`;
+    });
+    html += '</div>';
+  });
+
+  container.innerHTML = html;
+})();
+
+// ========== TAB 6: LIVE SIMULATION ==========
+(function() {
+  // ---- State ----
+  let ws = null;
+  let connected = false;
+  let reconnectTimer = null;
+  let pingTimer = null;
+  let userEditing = {};  // tracks which params user is actively editing
+
+  // Data stores
+  let priceData = [];         // {time, mid, res, bid, ask}
+  const MAX_PRICE_POINTS = 300; // ~5min at 1s intervals
+  let orderbookData = null;   // {bids, asks}
+  let activeOrders = [];
+  let filledOrders = [];
+  let fillMarkers = [];       // {time, side, price} for chart markers
+  let lastState = null;
+  let startPortfolioValue = null;
+  let animFrameId = null;
+
+  // ---- DOM refs ----
+  const exchangeSelect = document.getElementById('liveExchangeSelect');
+  const symbolSelect = document.getElementById('liveSymbolSelect');
+  const connectBtn = document.getElementById('liveConnectBtn');
+  const connDot = document.getElementById('liveConnDot');
+  const connLabel = document.getElementById('liveConnLabel');
+  const midPriceDisplay = document.getElementById('liveMidPriceDisplay');
+  const priceCanvas = document.getElementById('livePriceCanvas');
+  const depthCanvas = document.getElementById('liveDepthCanvas');
+
+  // Status bar refs
+  const statusDot = document.getElementById('statusDot');
+  const statusConnText = document.getElementById('statusConnText');
+  const statusExchange = document.getElementById('statusExchange');
+  const statusSymbol = document.getElementById('statusSymbol');
+  const statusPrice = document.getElementById('statusPrice');
+
+  // ---- Number formatting ----
+  function formatPrice(price, symbol) {
+    if (price == null || isNaN(price)) return '-';
+    const p = Math.abs(price);
+    if (p >= 1000) return price.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    if (p >= 1) return price.toFixed(4);
+    if (p >= 0.01) return price.toFixed(5);
+    return price.toFixed(6);
+  }
+
+  function formatPct(value) {
+    if (value == null || isNaN(value)) return '-';
+    return (value * 100).toFixed(4) + '%';
+  }
+
+  // ---- Exchange/Symbol fetching ----
+  async function fetchExchanges() {
+    try {
+      const res = await fetch('/api/exchanges');
+      const data = await res.json();
+      exchangeSelect.innerHTML = '<option value="">选择交易所...</option>';
+      (data.exchanges || []).forEach(ex => {
+        const opt = document.createElement('option');
+        opt.value = ex; opt.textContent = ex;
+        if (ex === data.current_exchange) opt.selected = true;
+        exchangeSelect.appendChild(opt);
+      });
+      symbolSelect.innerHTML = '<option value="">选择交易对...</option>';
+      (data.symbols || []).forEach(sym => {
+        const opt = document.createElement('option');
+        opt.value = sym; opt.textContent = sym;
+        if (sym === data.current_symbol) opt.selected = true;
+        symbolSelect.appendChild(opt);
+      });
+      if (data.current_exchange) statusExchange.textContent = data.current_exchange;
+      if (data.current_symbol) statusSymbol.textContent = data.current_symbol;
+    } catch(e) {
+      console.warn('Failed to fetch exchanges:', e);
+    }
+  }
+
+  exchangeSelect.addEventListener('change', async () => {
+    const exchange = exchangeSelect.value;
+    const symbol = symbolSelect.value;
+    if (!exchange) return;
+    try {
+      await fetch('/api/exchange', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({exchange, symbol: symbol || undefined})
+      });
+      statusExchange.textContent = exchange;
+      // Re-fetch to get updated symbols
+      await fetchExchanges();
+    } catch(e) { console.warn('Failed to set exchange:', e); }
+  });
+
+  symbolSelect.addEventListener('change', async () => {
+    const exchange = exchangeSelect.value;
+    const symbol = symbolSelect.value;
+    if (!symbol) return;
+    try {
+      await fetch('/api/exchange', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({exchange: exchange || undefined, symbol})
+      });
+      statusSymbol.textContent = symbol;
+    } catch(e) { console.warn('Failed to set symbol:', e); }
+  });
+
+  // ---- WebSocket ----
+  function connectWS() {
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+      ws.close();
+      return;
+    }
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(proto + '//' + location.host + '/ws');
+
+    ws.onopen = () => {
+      connected = true;
+      updateConnectionUI(true);
+      // Start heartbeat
+      pingTimer = setInterval(() => {
+        if (ws && ws.readyState === WebSocket.OPEN) ws.send('ping');
+      }, 15000);
+    };
+
+    ws.onmessage = (evt) => {
+      try {
+        const msg = JSON.parse(evt.data);
+        if (msg.type === 'update') handleUpdate(msg.data);
+        else if (msg.type === 'orderbook') handleOrderbook(msg.data);
+      } catch(e) { /* ignore non-JSON like pong */ }
+    };
+
+    ws.onclose = () => {
+      connected = false;
+      updateConnectionUI(false);
+      clearInterval(pingTimer);
+      // Auto-reconnect if tab is active
+      if (document.getElementById('tab-live').classList.contains('active')) {
+        reconnectTimer = setTimeout(connectWS, 3000);
+      }
+    };
+
+    ws.onerror = () => {
+      ws.close();
+    };
+  }
+
+  function disconnectWS() {
+    clearTimeout(reconnectTimer);
+    clearInterval(pingTimer);
+    if (ws) { ws.onclose = null; ws.close(); ws = null; }
+    connected = false;
+    updateConnectionUI(false);
+  }
+
+  function updateConnectionUI(isConnected) {
+    if (isConnected) {
+      connDot.className = 'status-dot connected';
+      connLabel.textContent = '已连接';
+      connLabel.style.color = 'var(--green)';
+      connectBtn.textContent = '断开';
+      connectBtn.classList.add('active');
+      statusDot.className = 'status-dot connected';
+      statusConnText.textContent = '已连接';
+      statusConnText.style.color = 'var(--green)';
+    } else {
+      connDot.className = 'status-dot disconnected';
+      connLabel.textContent = '未连接';
+      connLabel.style.color = 'var(--text-dim)';
+      connectBtn.textContent = '连接';
+      connectBtn.classList.remove('active');
+      statusDot.className = 'status-dot disconnected';
+      statusConnText.textContent = '未连接';
+      statusConnText.style.color = 'var(--text-dim)';
+    }
+  }
+
+  connectBtn.addEventListener('click', () => {
+    if (connected) disconnectWS();
+    else connectWS();
+  });
+
+  // ---- Handle update message ----
+  function handleUpdate(data) {
+    lastState = data;
+    const now = Date.now();
+
+    // Update status bar
+    if (data.exchange) statusExchange.textContent = data.exchange;
+    if (data.symbol) statusSymbol.textContent = data.symbol;
+    if (data.mid_price != null) statusPrice.textContent = '$' + formatPrice(data.mid_price);
+
+    // Store price data point
+    priceData.push({
+      time: now,
+      mid: data.mid_price,
+      res: data.reservation_price,
+      bid: data.optimal_bid,
+      ask: data.optimal_ask
+    });
+    if (priceData.length > MAX_PRICE_POINTS) priceData.shift();
+
+    // Active orders
+    activeOrders = data.active_orders || [];
+
+    // Process new fills
+    const newFills = data.filled_orders || [];
+    if (newFills.length > filledOrders.length) {
+      const added = newFills.slice(filledOrders.length);
+      added.forEach(f => {
+        fillMarkers.push({ time: now, side: f.side, price: f.fill_price || f.price });
+      });
+    }
+    filledOrders = newFills;
+
+    // Track start portfolio
+    if (startPortfolioValue === null && data.total_portfolio_value) {
+      startPortfolioValue = data.total_portfolio_value;
+    }
+
+    // Mid price display
+    midPriceDisplay.textContent = data.mid_price != null ? '$' + formatPrice(data.mid_price) : '-';
+
+    // Algorithm state panel
+    document.getElementById('ls_mid').textContent = formatPrice(data.mid_price);
+    document.getElementById('ls_res').textContent = formatPrice(data.reservation_price);
+    if (data.optimal_spread != null && data.mid_price) {
+      const spreadPct = (data.optimal_spread / data.mid_price * 100).toFixed(4);
+      document.getElementById('ls_spread').textContent = formatPrice(data.optimal_spread) + ' (' + spreadPct + '%)';
+    }
+    document.getElementById('ls_bid').textContent = formatPrice(data.optimal_bid);
+    document.getElementById('ls_ask').textContent = formatPrice(data.optimal_ask);
+    document.getElementById('ls_vol').textContent = data.volatility != null ? data.volatility.toFixed(6) : '-';
+    document.getElementById('ls_q').textContent = data.q != null ? data.q.toFixed(4) : '-';
+    document.getElementById('ls_alpha').textContent = data.alpha != null ? data.alpha.toFixed(4) : '-';
+    document.getElementById('ls_kappa').textContent = data.kappa != null ? data.kappa.toFixed(4) : '-';
+
+    // Buffer progress
+    const bufferWrap = document.getElementById('liveBufferWrap');
+    if (data.is_ready === false && data.buffer_progress != null) {
+      bufferWrap.style.display = 'block';
+      const pct = Math.min(100, Math.round(data.buffer_progress * 100));
+      document.getElementById('ls_buffer').textContent = pct + '%';
+      document.getElementById('liveProgressFill').style.width = pct + '%';
+    } else {
+      bufferWrap.style.display = 'none';
+    }
+
+    // Sync params from backend (only if user is NOT editing)
+    syncParamFromBackend('gamma', data.gamma);
+    syncParamFromBackend('eta', data.eta);
+    syncParamFromBackend('min_spread', data.min_spread);
+    syncParamFromBackend('order_amount', data.order_amount);
+    syncParamFromBackend('inv_target', data.inventory_target_base_pct);
+    syncParamFromBackend('order_levels', data.order_levels);
+    syncParamFromBackend('fee_rate', data.fee_rate);
+    if (!userEditing['add_costs']) {
+      const cb = document.getElementById('lp_add_costs');
+      if (data.add_transaction_costs != null) cb.checked = data.add_transaction_costs;
+    }
+
+    // Portfolio panel
+    document.getElementById('ls_base_bal').textContent = data.base_balance != null ? data.base_balance.toFixed(6) : '-';
+    document.getElementById('ls_quote_bal').textContent = data.quote_balance != null ? formatPrice(data.quote_balance) : '-';
+    document.getElementById('ls_total_val').textContent = data.total_portfolio_value != null ? '$' + formatPrice(data.total_portfolio_value) : '-';
+    document.getElementById('ls_fill_count').textContent = filledOrders.length;
+
+    // Fills list
+    renderFills();
+  }
+
+  function syncParamFromBackend(paramKey, value) {
+    if (value == null || userEditing[paramKey]) return;
+    const el = document.getElementById('lp_' + paramKey);
+    const valEl = document.getElementById('lp_' + paramKey + '_val');
+    if (!el) return;
+    if (el.type === 'range') {
+      el.value = value;
+      if (valEl) valEl.textContent = parseFloat(value).toFixed(2);
+    } else if (el.type === 'number') {
+      el.value = value;
+      if (valEl) valEl.textContent = parseFloat(value).toFixed(el.step && el.step.includes('.') ? (el.step.split('.')[1] || '').length : 2);
+    }
+  }
+
+  function handleOrderbook(data) {
+    orderbookData = data;
+  }
+
+  // ---- Fills rendering ----
+  function renderFills() {
+    const container = document.getElementById('liveFillsList');
+    if (filledOrders.length === 0) {
+      container.innerHTML = '<div style="color:var(--text-dim);font-size:0.8rem;text-align:center;padding:16px;">暂无成交</div>';
+      return;
+    }
+    let html = '';
+    // Show newest first
+    for (let i = filledOrders.length - 1; i >= 0; i--) {
+      const f = filledOrders[i];
+      const t = f.timestamp ? new Date(f.timestamp * 1000) : new Date();
+      const timeStr = t.toLocaleTimeString('en-US', {hour12: false, hour:'2-digit', minute:'2-digit', second:'2-digit'});
+      const sideClass = f.side === 'buy' ? 'buy' : 'sell';
+      const sideText = f.side === 'buy' ? '买' : '卖';
+      html += '<div class="live-fill-item">'
+        + '<span class="fill-time">' + timeStr + '</span>'
+        + '<span class="fill-side ' + sideClass + '">' + sideText + '</span>'
+        + '<span class="fill-price">' + formatPrice(f.fill_price || f.price) + '</span>'
+        + '<span class="fill-size">' + (f.size != null ? f.size.toFixed(4) : '-') + '</span>'
+        + '</div>';
+    }
+    container.innerHTML = html;
+  }
+
+  // ---- Parameter controls ----
+  const paramSliders = ['gamma', 'eta', 'min_spread', 'inv_target', 'order_levels'];
+  const paramInputs = ['order_amount', 'fee_rate'];
+
+  // Debounce timer for sending params
+  let paramSendTimer = null;
+
+  function sendParams() {
+    clearTimeout(paramSendTimer);
+    paramSendTimer = setTimeout(async () => {
+      const payload = {};
+      payload.gamma = parseFloat(document.getElementById('lp_gamma').value);
+      payload.eta = parseFloat(document.getElementById('lp_eta').value);
+      payload.min_spread = parseFloat(document.getElementById('lp_min_spread').value);
+      const oa = document.getElementById('lp_order_amount').value;
+      if (oa !== '') payload.order_amount = parseFloat(oa);
+      payload.inventory_target_base_pct = parseFloat(document.getElementById('lp_inv_target').value);
+      payload.order_levels = parseInt(document.getElementById('lp_order_levels').value);
+      const fr = document.getElementById('lp_fee_rate').value;
+      if (fr !== '') payload.fee_rate = parseFloat(fr);
+      payload.add_transaction_costs = document.getElementById('lp_add_costs').checked;
+
+      try {
+        await fetch('/api/params', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload)
+        });
+      } catch(e) { console.warn('Failed to send params:', e); }
+    }, 300);
+  }
+
+  paramSliders.forEach(key => {
+    const el = document.getElementById('lp_' + key);
+    const valEl = document.getElementById('lp_' + key + '_val');
+    el.addEventListener('input', () => {
+      userEditing[key] = true;
+      if (valEl) valEl.textContent = parseFloat(el.value).toFixed(key === 'order_levels' ? 0 : 2);
+      sendParams();
+    });
+    el.addEventListener('mouseup', () => { setTimeout(() => { userEditing[key] = false; }, 2000); });
+    el.addEventListener('touchend', () => { setTimeout(() => { userEditing[key] = false; }, 2000); });
+  });
+
+  paramInputs.forEach(key => {
+    const el = document.getElementById('lp_' + key);
+    const valEl = document.getElementById('lp_' + key + '_val');
+    el.addEventListener('focus', () => { userEditing[key] = true; });
+    el.addEventListener('blur', () => { setTimeout(() => { userEditing[key] = false; }, 1000); });
+    el.addEventListener('input', () => {
+      if (valEl) valEl.textContent = el.value;
+      sendParams();
+    });
+  });
+
+  document.getElementById('lp_add_costs').addEventListener('change', () => {
+    userEditing['add_costs'] = true;
+    sendParams();
+    setTimeout(() => { userEditing['add_costs'] = false; }, 2000);
+  });
+
+  // Reset portfolio
+  document.getElementById('liveResetBtn').addEventListener('click', async () => {
+    try {
+      await fetch('/api/reset', {method: 'POST'});
+      startPortfolioValue = null;
+      filledOrders = [];
+      fillMarkers = [];
+      renderFills();
+    } catch(e) { console.warn('Failed to reset portfolio:', e); }
+  });
+
+  // ---- Canvas Drawing: Price Chart ----
+  function drawPriceChart() {
+    const { ctx, w, h } = setupCanvas(priceCanvas);
+    ctx.clearRect(0, 0, w, h);
+
+    if (priceData.length < 2) {
+      ctx.fillStyle = 'var(--text-dim)';
+      ctx.font = '14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('等待数据...', w / 2, h / 2);
+      return;
+    }
+
+    const margin = { l: 75, r: 20, t: 25, b: 40 };
+    const cw = w - margin.l - margin.r;
+    const ch = h - margin.t - margin.b;
+
+    // Compute Y range from all visible data
+    let yMin = Infinity, yMax = -Infinity;
+    for (const p of priceData) {
+      if (p.mid != null) { yMin = Math.min(yMin, p.mid); yMax = Math.max(yMax, p.mid); }
+      if (p.res != null) { yMin = Math.min(yMin, p.res); yMax = Math.max(yMax, p.res); }
+      if (p.bid != null) { yMin = Math.min(yMin, p.bid); yMax = Math.max(yMax, p.bid); }
+      if (p.ask != null) { yMin = Math.min(yMin, p.ask); yMax = Math.max(yMax, p.ask); }
+    }
+    // Include fill markers in range
+    for (const fm of fillMarkers) {
+      if (fm.price != null) { yMin = Math.min(yMin, fm.price); yMax = Math.max(yMax, fm.price); }
+    }
+    const yPad = (yMax - yMin) * 0.12 || 1;
+    yMin -= yPad; yMax += yPad;
+
+    const n = priceData.length;
+    const tMin = priceData[0].time;
+    const tMax = priceData[n - 1].time;
+    const tRange = Math.max(tMax - tMin, 1);
+
+    const px = (t) => margin.l + ((t - tMin) / tRange) * cw;
+    const py = (p) => margin.t + (1 - (p - yMin) / (yMax - yMin)) * ch;
+
+    // Grid lines
+    ctx.strokeStyle = '#1a2235';
+    ctx.lineWidth = 0.5;
+    const priceStep = Math.pow(10, Math.floor(Math.log10(yMax - yMin))) / 4 || 1;
+    for (let p = Math.ceil(yMin / priceStep) * priceStep; p <= yMax; p += priceStep) {
+      const y = py(p);
+      ctx.beginPath(); ctx.moveTo(margin.l, y); ctx.lineTo(w - margin.r, y); ctx.stroke();
+      ctx.fillStyle = '#4a5568'; ctx.font = '10px monospace'; ctx.textAlign = 'right';
+      ctx.fillText(formatPrice(p), margin.l - 6, y + 3);
+    }
+
+    // Time labels on X axis
+    ctx.fillStyle = '#4a5568'; ctx.font = '10px monospace'; ctx.textAlign = 'center';
+    const timeStep = Math.max(1, Math.floor(n / 6));
+    for (let i = 0; i < n; i += timeStep) {
+      const t = new Date(priceData[i].time);
+      const label = t.toLocaleTimeString('en-US', {hour12: false, hour:'2-digit', minute:'2-digit', second:'2-digit'});
+      ctx.fillText(label, px(priceData[i].time), h - margin.b + 16);
+    }
+
+    // Filled area between bid and ask
+    ctx.fillStyle = 'rgba(0,212,255,0.06)';
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < n; i++) {
+      if (priceData[i].bid != null) {
+        if (!started) { ctx.moveTo(px(priceData[i].time), py(priceData[i].bid)); started = true; }
+        else ctx.lineTo(px(priceData[i].time), py(priceData[i].bid));
+      }
+    }
+    for (let i = n - 1; i >= 0; i--) {
+      if (priceData[i].ask != null) ctx.lineTo(px(priceData[i].time), py(priceData[i].ask));
+    }
+    if (started) { ctx.closePath(); ctx.fill(); }
+
+    // Draw lines: mid (white), reservation (cyan), bid (green), ask (red)
+    function drawLine(key, color, lineWidth, dash) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lineWidth;
+      ctx.setLineDash(dash || []);
+      ctx.beginPath();
+      let first = true;
+      for (let i = 0; i < n; i++) {
+        const val = priceData[i][key];
+        if (val == null) continue;
+        if (first) { ctx.moveTo(px(priceData[i].time), py(val)); first = false; }
+        else ctx.lineTo(px(priceData[i].time), py(val));
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    drawLine('bid', '#00ff88', 1.2, [4, 3]);
+    drawLine('ask', '#ff4444', 1.2, [4, 3]);
+    drawLine('res', '#00d4ff', 1.5, []);
+    drawLine('mid', '#ffffff', 1.8, []);
+
+    // Fill markers
+    for (const fm of fillMarkers) {
+      if (fm.time < tMin || fm.price == null) continue;
+      const x = px(fm.time);
+      const y = py(fm.price);
+      ctx.beginPath();
+      if (fm.side === 'buy') {
+        ctx.fillStyle = '#00ff88';
+        ctx.moveTo(x, y + 8); ctx.lineTo(x - 6, y + 16); ctx.lineTo(x + 6, y + 16);
+      } else {
+        ctx.fillStyle = '#ff4444';
+        ctx.moveTo(x, y - 8); ctx.lineTo(x - 6, y - 16); ctx.lineTo(x + 6, y - 16);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Legend
+    ctx.font = '11px sans-serif'; ctx.textAlign = 'left';
+    let lx = margin.l + 10, ly = margin.t + 14;
+    [['中间价', '#ffffff'], ['保留价格', '#00d4ff'], ['买价 (Bid)', '#00ff88'], ['卖价 (Ask)', '#ff4444']].forEach(([label, color]) => {
+      ctx.fillStyle = color; ctx.fillRect(lx, ly - 7, 14, 3);
+      ctx.fillStyle = '#8899aa'; ctx.fillText(label, lx + 18, ly);
+      lx += ctx.measureText(label).width + 36;
+    });
+    // Fill marker legend
+    ctx.fillStyle = '#00ff88';
+    ctx.beginPath(); ctx.moveTo(lx + 4, ly - 4); ctx.lineTo(lx, ly + 2); ctx.lineTo(lx + 8, ly + 2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#8899aa'; ctx.fillText('买入成交', lx + 12, ly);
+    lx += 70;
+    ctx.fillStyle = '#ff4444';
+    ctx.beginPath(); ctx.moveTo(lx + 4, ly - 4); ctx.lineTo(lx, ly - 10); ctx.lineTo(lx + 8, ly - 10); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#8899aa'; ctx.fillText('卖出成交', lx + 12, ly);
+  }
+
+  // ---- Canvas Drawing: Depth Chart ----
+  function drawDepthChart() {
+    const { ctx, w, h } = setupCanvas(depthCanvas);
+    ctx.clearRect(0, 0, w, h);
+
+    if (!orderbookData || !orderbookData.bids || !orderbookData.asks ||
+        orderbookData.bids.length === 0 || orderbookData.asks.length === 0) {
+      ctx.fillStyle = '#4a5568';
+      ctx.font = '13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('等待订单簿数据...', w / 2, h / 2);
+      return;
+    }
+
+    const margin = { l: 55, r: 20, t: 25, b: 35 };
+    const cw = w - margin.l - margin.r;
+    const ch = h - margin.t - margin.b;
+
+    // Build cumulative arrays: bids sorted desc, asks sorted asc
+    const bids = orderbookData.bids.map(b => ({ price: b[0], vol: b[1] }));
+    const asks = orderbookData.asks.map(a => ({ price: a[0], vol: a[1] }));
+
+    let cumBids = [];
+    let cumSum = 0;
+    for (let i = 0; i < bids.length; i++) {
+      cumSum += bids[i].vol;
+      cumBids.push({ price: bids[i].price, cum: cumSum });
+    }
+    // Reverse so lowest price first for drawing
+    cumBids.reverse();
+
+    let cumAsks = [];
+    cumSum = 0;
+    for (let i = 0; i < asks.length; i++) {
+      cumSum += asks[i].vol;
+      cumAsks.push({ price: asks[i].price, cum: cumSum });
+    }
+
+    const allPrices = [...cumBids.map(b => b.price), ...cumAsks.map(a => a.price)];
+    const pMin = Math.min(...allPrices);
+    const pMax = Math.max(...allPrices);
+    const pPad = (pMax - pMin) * 0.05 || 1;
+    const cumMax = Math.max(...cumBids.map(b => b.cum), ...cumAsks.map(a => a.cum));
+
+    const px = p => margin.l + (p - (pMin - pPad)) / ((pMax + pPad) - (pMin - pPad)) * cw;
+    const py = c => margin.t + (1 - c / (cumMax * 1.1)) * ch;
+
+    // Grid
+    ctx.strokeStyle = '#1a2235'; ctx.lineWidth = 0.5;
+    const priceStep = Math.pow(10, Math.floor(Math.log10(pMax - pMin))) / 2 || 1;
+    for (let p = Math.ceil((pMin - pPad) / priceStep) * priceStep; p <= pMax + pPad; p += priceStep) {
+      const x = px(p);
+      ctx.beginPath(); ctx.moveTo(x, margin.t); ctx.lineTo(x, h - margin.b); ctx.stroke();
+      ctx.fillStyle = '#4a5568'; ctx.font = '10px monospace'; ctx.textAlign = 'center';
+      ctx.fillText(formatPrice(p), x, h - margin.b + 14);
+    }
+
+    // Bid depth area
+    ctx.fillStyle = 'rgba(0,255,136,0.12)';
+    ctx.beginPath();
+    ctx.moveTo(px(cumBids[0].price), py(0));
+    cumBids.forEach(b => ctx.lineTo(px(b.price), py(b.cum)));
+    ctx.lineTo(px(cumBids[cumBids.length - 1].price), py(0));
+    ctx.closePath(); ctx.fill();
+    // Bid line
+    ctx.strokeStyle = '#00ff88'; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    cumBids.forEach((b, i) => i === 0 ? ctx.moveTo(px(b.price), py(b.cum)) : ctx.lineTo(px(b.price), py(b.cum)));
+    ctx.stroke();
+
+    // Ask depth area
+    ctx.fillStyle = 'rgba(255,68,68,0.12)';
+    ctx.beginPath();
+    ctx.moveTo(px(cumAsks[0].price), py(0));
+    cumAsks.forEach(a => ctx.lineTo(px(a.price), py(a.cum)));
+    ctx.lineTo(px(cumAsks[cumAsks.length - 1].price), py(0));
+    ctx.closePath(); ctx.fill();
+    // Ask line
+    ctx.strokeStyle = '#ff4444'; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    cumAsks.forEach((a, i) => i === 0 ? ctx.moveTo(px(a.price), py(a.cum)) : ctx.lineTo(px(a.price), py(a.cum)));
+    ctx.stroke();
+
+    // Strategy active orders as gold vertical lines
+    ctx.setLineDash([4, 3]);
+    activeOrders.forEach(order => {
+      const color = order.side === 'buy' ? '#ffd700' : '#ff8c00';
+      ctx.strokeStyle = color; ctx.lineWidth = 1.5;
+      const x = px(order.price);
+      ctx.beginPath(); ctx.moveTo(x, margin.t); ctx.lineTo(x, h - margin.b); ctx.stroke();
+      ctx.fillStyle = color; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
+      const label = (order.side === 'buy' ? 'B' : 'A') + (order.level != null ? order.level : '');
+      ctx.fillText(label, x, margin.t - 5);
+    });
+    ctx.setLineDash([]);
+
+    // Reservation price as cyan dashed line
+    if (lastState && lastState.reservation_price != null) {
+      ctx.strokeStyle = '#00d4ff'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+      const rx = px(lastState.reservation_price);
+      ctx.beginPath(); ctx.moveTo(rx, margin.t); ctx.lineTo(rx, h - margin.b); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#00d4ff'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('r', rx, margin.t - 5);
+    }
+
+    // Title
+    ctx.font = 'bold 11px sans-serif'; ctx.fillStyle = '#8899aa'; ctx.textAlign = 'left';
+    ctx.fillText('订单簿深度图', margin.l, margin.t - 8);
+  }
+
+  // ---- Animation loop ----
+  function renderLoop() {
+    drawPriceChart();
+    drawDepthChart();
+    animFrameId = requestAnimationFrame(renderLoop);
+  }
+
+  // ---- Tab activation: connect WS when tab shown ----
+  // Observe tab switching via MutationObserver on tab-live
+  const liveTab = document.getElementById('tab-live');
+  const observer = new MutationObserver(() => {
+    if (liveTab.classList.contains('active')) {
+      fetchExchanges();
+      if (!animFrameId) renderLoop();
+      // Auto-connect if not connected
+      if (!connected && !ws) connectWS();
+    } else {
+      if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
+    }
+  });
+  observer.observe(liveTab, { attributes: true, attributeFilter: ['class'] });
+
+  // Also handle resize
+  window.addEventListener('resize', () => {
+    if (liveTab.classList.contains('active')) {
+      drawPriceChart();
+      drawDepthChart();
+    }
+  });
+
+  // If tab is already active on load (unlikely but safe)
+  if (liveTab.classList.contains('active')) {
+    fetchExchanges();
+    renderLoop();
+  }
+})();
+
+// ========== RESIZE HANDLING ==========
+window.addEventListener('resize', () => {
+  // re-trigger theory canvas
+  document.getElementById('theoryQSlider').dispatchEvent(new Event('input'));
+  // re-trigger order book
+  document.getElementById('ob_q').dispatchEvent(new Event('input'));
+});
+</script>
+</body>
+</html>
